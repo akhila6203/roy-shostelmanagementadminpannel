@@ -28,7 +28,7 @@ const downloadPdf = asyncHandler(async (req, res) => {
       { key: 'description', label: 'Description', width: 170 },
       { key: 'category', label: 'Category', width: 70 },
       { key: 'amount', label: 'Amount', width: 70 },
-      { key: 'createdBy', label: 'Created By', width: 80 },
+      // { key: 'createdBy', label: 'Created By', width: 80 },
     ],
     rows: list.map((row, index) => ({
       serial: index + 1,
@@ -36,7 +36,7 @@ const downloadPdf = asyncHandler(async (req, res) => {
       description: row.description || '—',
       category: row.category || '—',
       amount: formatCurrency(row.amount),
-      createdBy: row.createdBy || '—',
+      // createdBy: row.createdBy || '—',
     })),
     totalRecords: total,
     totalAmount,

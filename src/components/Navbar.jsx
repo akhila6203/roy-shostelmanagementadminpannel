@@ -1,13 +1,12 @@
-import { AppBar, Toolbar, IconButton, Avatar, InputBase, Box, Typography, useMediaQuery } from '@mui/material'
-import { Search, Menu, ChevronDown } from 'lucide-react'
+import { AppBar, Toolbar, IconButton, Avatar, Box, Typography, useMediaQuery } from '@mui/material'
+import { Menu, ChevronDown } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
-import { useUI, useAuth, useAppDispatch } from '../hooks/useStore'
-import { setGlobalSearch, toggleMobileSidebar } from '../redux/slices/uiSlice'
+import { useAuth, useAppDispatch } from '../hooks/useStore'
+import { toggleMobileSidebar } from '../redux/slices/uiSlice'
 import { getPageTitle } from '../utils/helpers'
 import { NAVBAR_HEIGHT } from '../utils/layout'
 
 const Navbar = () => {
-  const { globalSearch } = useUI()
   const { user } = useAuth()
   const dispatch = useAppDispatch()
   const { pathname } = useLocation()
@@ -34,64 +33,38 @@ const Navbar = () => {
           height: { xs: 56, md: NAVBAR_HEIGHT },
           minHeight: { xs: '56px !important', md: `${NAVBAR_HEIGHT}px !important` },
           px: { xs: 1.5, md: 2 },
-          display: 'grid',
-          gridTemplateColumns: { xs: 'auto 1fr auto', md: 'minmax(120px, 1fr) minmax(280px, 480px) minmax(120px, 1fr)' },
+          display: 'flex',
           alignItems: 'center',
+          justifyContent: 'space-between',
           gap: 2,
         }}
       >
-        {isMobile && (
-          <IconButton
-            size="small"
-            aria-label="Open menu"
-            onClick={() => dispatch(toggleMobileSidebar())}
-            sx={{ color: '#0B1F4D', order: { xs: 0, sm: 0 } }}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0, flex: 1 }}>
+          {isMobile && (
+            <IconButton
+              size="small"
+              aria-label="Open menu"
+              onClick={() => dispatch(toggleMobileSidebar())}
+              sx={{ color: '#0B1F4D', flexShrink: 0 }}
+            >
+              <Menu size={22} />
+            </IconButton>
+          )}
+
+          <Typography
+            variant="h6"
+            sx={{
+              fontFamily: 'Poppins, sans-serif',
+              fontWeight: 600,
+              fontSize: { xs: '1rem', sm: '1.125rem' },
+              color: '#0B1F4D',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
           >
-            <Menu size={22} />
-          </IconButton>
-        )}
-
-        <Typography
-          variant="h6"
-          sx={{
-            fontFamily: 'Poppins, sans-serif',
-            fontWeight: 600,
-            fontSize: { xs: '1rem', sm: '1.125rem' },
-            color: '#0B1F4D',
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            gridColumn: { xs: 'span 1', sm: 'auto' },
-          }}
-        >
-          {pageTitle}
-        </Typography>
-
-        <Box
-          sx={{
-            display: { xs: 'none', md: 'flex' },
-            alignItems: 'center',
-            gap: 1.5,
-            px: 2.5,
-            height: 44,
-            borderRadius: '999px',
-            border: '1px solid #e2e8f0',
-            bgcolor: '#f8fafc',
-            gridColumn: { xs: '1 / -1', sm: 'auto' },
-            order: { xs: 3, sm: 0 },
-            width: { xs: '100%', sm: 'auto' },
-            maxWidth: '100%',
-            minWidth: 0,
-            justifySelf: 'center',
-          }}
-        >
-          <Search size={18} className="text-slate-400 shrink-0" />
-          <InputBase
-            placeholder="Search..."
-            value={globalSearch}
-            onChange={(e) => dispatch(setGlobalSearch(e.target.value))}
-            sx={{ flex: 1, fontSize: '0.875rem', color: '#334155', minWidth: 0 }}
-          />
+            {pageTitle}
+          </Typography>
         </Box>
 
         <Box
@@ -99,9 +72,7 @@ const Navbar = () => {
             display: 'flex',
             alignItems: 'center',
             gap: 1.5,
-            justifySelf: 'end',
             flexShrink: 0,
-            order: { xs: 1, sm: 0 },
           }}
         >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, cursor: 'pointer' }}>

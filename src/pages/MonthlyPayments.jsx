@@ -47,9 +47,9 @@ const MonthlyPayments = () => {
     enabled: drawerOpen || !!editTenant,
     debugLabel: 'TenantForm',
   })
-  const floors = drawerOpen || editTenant ? vacancy.floors : storeFloors
-  const rooms = drawerOpen || editTenant ? vacancy.rooms : storeRooms
-  const beds = drawerOpen || editTenant ? vacancy.beds : storeBeds
+  const floors = drawerOpen ? vacancy.floors : storeFloors
+  const rooms = drawerOpen ? vacancy.rooms : storeRooms
+  const beds = drawerOpen ? vacancy.beds : storeBeds
   const roomsLoading = vacancy.loading
 
   useEffect(() => {
@@ -160,13 +160,17 @@ const MonthlyPayments = () => {
     try {
       const targetBedId = data.newBedId || data.bedId
       const bed = beds.find((b) => String(b.id) === String(targetBedId))
-      await monthlyPaymentsApi.update(editTenant.id, {
+      const result = await monthlyPaymentsApi.update(editTenant.id, {
         ...buildTenantPayload(data, bed),
         customerName: data.name,
         roomNumber: bed?.roomNumber || editTenant.roomNumber,
       })
       await reloadTenantData()
-      toast.success('Tenant updated successfully')
+      if (data.checkOutDateTime || result?.data?.checkedOut) {
+        toast.success(`${data.name} checked out and removed from monthly tenants`)
+      } else {
+        toast.success('Tenant updated successfully')
+      }
       setEditTenant(null)
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to update tenant')

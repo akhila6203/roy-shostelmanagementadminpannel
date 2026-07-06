@@ -145,6 +145,7 @@ const checkoutCustomer = async (customerId) => {
         'UPDATE customers SET check_out_datetime=COALESCE(check_out_datetime, NOW()) WHERE id=?',
         [customerId],
       )
+      await conn.execute('DELETE FROM monthly_tenants WHERE id = ?', [tenant.id])
     }
 
     if (customer.bed_id) {

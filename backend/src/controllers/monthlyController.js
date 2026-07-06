@@ -18,6 +18,14 @@ const listDues = asyncHandler(async (req, res) => {
   success(res, await monthlyService.listDues(req.query))
 })
 
+const getByCustomerId = asyncHandler(async (req, res) => {
+  const data = await monthlyService.getCustomerMonthlyDetails(req.params.customerId)
+  if (!data) {
+    throw Object.assign(new Error('No monthly payment records for this customer'), { status: 404 })
+  }
+  success(res, data)
+})
+
 const getById = asyncHandler(async (req, res) => {
   success(res, await monthlyService.getTenant(req.params.id))
 })
@@ -66,6 +74,7 @@ module.exports = {
   listPending,
   listPaid,
   listDues,
+  getByCustomerId,
   getById,
   create,
   addPayment,

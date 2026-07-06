@@ -9,22 +9,21 @@ import DatePickerField from '../components/DatePickerField'
 import RightDrawer from '../components/RightDrawer'
 import CustomerDetailCards from '../components/CustomerDetailCards'
 import { MergedCell, VerticalActions, CompactIconButton } from '../components/tableCells'
-import { useCustomers, useHotel, useBookings, useMonthlyPayments } from '../hooks/useStore'
+import { useCustomers, useHotel, useMonthlyPayments } from '../hooks/useStore'
 import {
   formatCurrency, displayValue, mapStayTypeLabel,
-  formatCheckInDateTime, formatCheckOutDateTime, matchSearch,
+  formatCheckInDateTime, formatCheckOutDateTime, matchSearch, normalizeDateKey,
 } from '../utils/helpers'
 import PageToolbar from '../components/PageToolbar'
 import { filterFieldSx, toolbarSearchCompactSx } from '../utils/layout'
-import { loadCustomers } from '../services/dataService'
-import { customersApi } from '../services/endpoints'
+import { loadCustomers, loadMonthlyPayments } from '../services/dataService'
+import { customersApi, bookingsApi, monthlyPaymentsApi } from '../services/endpoints'
 import { useAppDispatch } from '../hooks/useStore'
 
 const Customers = () => {
   const navigate = useNavigate()
   const dispatch = useAppDispatch()
   const { list } = useCustomers()
-  const { list: bookings } = useBookings()
   const { beds } = useHotel()
   const { tenants } = useMonthlyPayments()
 
@@ -32,18 +31,27 @@ const Customers = () => {
   const [checkInDate, setCheckInDate] = useState('')
   const [viewOpen, setViewOpen] = useState(false)
   const [selectedCustomer, setSelectedCustomer] = useState(null)
+  const [customerBookings, setCustomerBookings] = useState([])
+  const [viewMonthlyDetails, setViewMonthlyDetails] = useState(null)
+  const [viewLoading, setViewLoading] = useState(false)
 
   useEffect(() => {
-    loadCustomers(dispatch).catch(console.error)
+    Promise.all([
+      loadCustomers(dispatch),
+      loadMonthlyPayments(dispatch),
+      bookingsApi.list({ forCustomers: true }).then(setCustomerBookings),
+    ]).catch(console.error)
   }, [dispatch])
 
   const enrichedCustomers = useMemo(() => list
     .filter((c) => c.status !== 'deleted')
     .map((c) => {
     const bed = beds.find((b) => b.id === c.bedId)
-    const booking = bookings.find((b) => b.customerId === c.id)
-    const monthlyTenant = tenants.find((t) => t.customerId === c.id)
-    const stayType = mapStayTypeLabel(c.stayType || booking?.stayType)
+    const booking = customerBookings.find((b) => String(b.customerId) === String(c.id))
+    const monthlyTenant = tenants.find((t) => String(t.customerId) === String(c.id))
+    const stayTypeRaw = c.stayType || booking?.stayType || (monthlyTenant ? 'Monthly' : null)
+    const stayType = mapStayTypeLabel(stayTypeRaw)
+    const isMonthly = stayType === 'Monthly'
 
     return {
       ...c,
@@ -58,10 +66,10 @@ const Customers = () => {
       checkOutDisplay: formatCheckOutDateTime(c, booking),
       monthlyRent: monthlyTenant?.monthlyRent ?? c.monthlyRent,
       dueDay: monthlyTenant?.dueDay ?? c.dueDay,
-      securityDeposit: c.securityDeposit ?? (stayType === 'Monthly' ? booking?.advancePaid : null),
-      amount: booking?.totalAmount ?? 0,
+      securityDeposit: c.securityDeposit ?? (isMonthly ? booking?.advancePaid : null),
+      amount: Number(booking?.totalAmount ?? c.monthlyRent ?? monthlyTenant?.monthlyRent ?? c.securityDeposit ?? 0),
     }
-  }), [list, beds, bookings, tenants])
+  }), [list, beds, customerBookings, tenants])
 
   const filtered = useMemo(() => {
     let rows = enrichedCustomers
@@ -69,18 +77,45 @@ const Customers = () => {
     if (q) {
       rows = rows.filter((c) => matchSearch(q, c.name, c.phone, c.aadhaar, c.roomNumber, c.bedNumber))
     }
-    if (checkInDate) rows = rows.filter((c) => c.checkInDate === checkInDate)
+    if (checkInDate) rows = rows.filter((c) => normalizeDateKey(c.checkInDate || c.checkInDateTime) === checkInDate)
     return rows
   }, [enrichedCustomers, search, checkInDate])
 
-  const openView = (row) => {
+  const openView = async (row) => {
     setSelectedCustomer(row)
+    setViewMonthlyDetails(null)
     setViewOpen(true)
+
+    if (row.stayType === 'Monthly') {
+      setViewLoading(true)
+      try {
+        const details = await monthlyPaymentsApi.getByCustomerId(row.id)
+        setViewMonthlyDetails(details)
+      } catch {
+        const activeTenant = tenants.find((t) => String(t.customerId) === String(row.id))
+        if (activeTenant) setViewMonthlyDetails(activeTenant)
+      } finally {
+        setViewLoading(false)
+      }
+    }
   }
 
   const viewBed = selectedCustomer ? beds.find((b) => b.id === selectedCustomer.bedId) : null
-  const viewBooking = selectedCustomer ? bookings.find((b) => b.customerId === selectedCustomer.id) : null
-  const viewMonthly = selectedCustomer ? tenants.find((t) => t.customerId === selectedCustomer.id) : null
+  const viewBooking = selectedCustomer
+    ? customerBookings.find((b) => String(b.customerId) === String(selectedCustomer.id))
+    : null
+  const viewMonthly = viewMonthlyDetails
+    || (selectedCustomer ? tenants.find((t) => String(t.customerId) === String(selectedCustomer.id)) : null)
+
+  const viewCustomerMerged = selectedCustomer && viewMonthly ? {
+    ...selectedCustomer,
+    checkInDateTime: selectedCustomer.checkInDateTime || viewMonthly.checkInDateTime,
+    checkOutDateTime: selectedCustomer.checkOutDateTime || viewMonthly.checkOutDateTime,
+    monthlyRent: viewMonthly.monthlyRent ?? selectedCustomer.monthlyRent,
+    dueDay: viewMonthly.dueDay ?? selectedCustomer.dueDay,
+    securityDeposit: viewMonthly.securityDeposit ?? selectedCustomer.securityDeposit,
+    stayType: 'Monthly',
+  } : selectedCustomer
 
   const handleDelete = async (customer) => {
     if (!window.confirm(`Delete customer ${customer.name}?`)) return
@@ -131,7 +166,7 @@ const Customers = () => {
     { field: 'roomNumber', headerName: 'Room', width: 80 },
     { field: 'stayType', headerName: 'Stay Type', width: 100 },
     { field: 'checkInDisplay', headerName: 'Check-In Date & Time', minWidth: 160 },
-    { field: 'checkOutDisplay', headerName: 'Checked Out Date', minWidth: 160 },
+    { field: 'checkOutDisplay', headerName: 'Check-Out Date & Time', minWidth: 160 },
     { field: 'amount', headerName: 'Amount', minWidth: 110, valueFormatter: (v) => formatCurrency(v) },
     {
       field: 'actions',
@@ -177,13 +212,18 @@ const Customers = () => {
         compact
         footer={<Button onClick={() => setViewOpen(false)} sx={{ height: 44 }}>Close</Button>}
       >
-        {selectedCustomer && (
+        {viewCustomerMerged && (
           <CustomerDetailCards
-            customer={selectedCustomer}
+            customer={viewCustomerMerged}
             booking={viewBooking}
             bed={viewBed}
             monthlyTenant={viewMonthly}
           />
+        )}
+        {viewLoading && (
+          <Box sx={{ py: 2, textAlign: 'center', color: 'text.secondary', fontSize: '0.875rem' }}>
+            Loading payment details…
+          </Box>
         )}
       </RightDrawer>
     </PageTransition>

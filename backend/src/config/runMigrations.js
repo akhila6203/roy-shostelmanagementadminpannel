@@ -74,6 +74,72 @@ const runMigrations = async (conn, dbName, logger = console) => {
   }
 
   await ensureCustomerSoftDeleteStatus(conn, dbName, logger)
+
+  await ensureBedDeleteFk(conn, dbName, logger)
+  await ensureRoomDeleteFk(conn, dbName, logger)
+}
+
+const fkExists = async (conn, dbName, table, constraintName) => {
+  const [rows] = await conn.query(
+    `SELECT COUNT(*) AS count FROM information_schema.table_constraints
+     WHERE table_schema = ? AND table_name = ? AND constraint_name = ?`,
+    [dbName, table, constraintName],
+  )
+  return Number(rows[0].count) > 0
+}
+
+const ensureBedDeleteFk = async (conn, dbName, logger) => {
+  const bedCol = await columnExists(conn, dbName, 'bookings', 'bed_id')
+  if (!bedCol) return
+
+  const hasNewFk = await fkExists(conn, dbName, 'bookings', 'bookings_bed_id_fk')
+  if (hasNewFk) return
+
+  logger.info?.('Updating bookings.bed_id FK for safe bed deletion')
+  const [fks] = await conn.query(
+    `SELECT constraint_name FROM information_schema.key_column_usage
+     WHERE table_schema = ? AND table_name = 'bookings' AND column_name = 'bed_id'
+       AND referenced_table_name = 'beds'`,
+    [dbName],
+  )
+  for (const row of fks) {
+    if (row.constraint_name && row.constraint_name !== 'bookings_bed_id_fk') {
+      await conn.query(`ALTER TABLE bookings DROP FOREIGN KEY \`${row.constraint_name}\``)
+    }
+  }
+  await conn.query('ALTER TABLE bookings MODIFY bed_id VARCHAR(36) NULL')
+  if (!(await fkExists(conn, dbName, 'bookings', 'bookings_bed_id_fk'))) {
+    await conn.query(
+      'ALTER TABLE bookings ADD CONSTRAINT bookings_bed_id_fk FOREIGN KEY (bed_id) REFERENCES beds(id) ON DELETE SET NULL',
+    )
+  }
+}
+
+const ensureRoomDeleteFk = async (conn, dbName, logger) => {
+  const roomCol = await columnExists(conn, dbName, 'bookings', 'room_id')
+  if (!roomCol) return
+
+  const hasNewFk = await fkExists(conn, dbName, 'bookings', 'bookings_room_id_fk')
+  if (hasNewFk) return
+
+  logger.info?.('Updating bookings.room_id FK for safe room deletion')
+  const [fks] = await conn.query(
+    `SELECT constraint_name FROM information_schema.key_column_usage
+     WHERE table_schema = ? AND table_name = 'bookings' AND column_name = 'room_id'
+       AND referenced_table_name = 'rooms'`,
+    [dbName],
+  )
+  for (const row of fks) {
+    if (row.constraint_name && row.constraint_name !== 'bookings_room_id_fk') {
+      await conn.query(`ALTER TABLE bookings DROP FOREIGN KEY \`${row.constraint_name}\``)
+    }
+  }
+  await conn.query('ALTER TABLE bookings MODIFY room_id VARCHAR(36) NULL')
+  if (!(await fkExists(conn, dbName, 'bookings', 'bookings_room_id_fk'))) {
+    await conn.query(
+      'ALTER TABLE bookings ADD CONSTRAINT bookings_room_id_fk FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE SET NULL',
+    )
+  }
 }
 
 module.exports = {

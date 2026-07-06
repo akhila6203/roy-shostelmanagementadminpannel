@@ -177,9 +177,39 @@ export const getRoomCostPerBed = (room, beds) => {
   return room.costPerBed ?? roomBeds[0]?.cost ?? 0
 }
 
+export const normalizeDateKey = (value) => {
+  if (!value) return ''
+  const s = String(value).trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  if (s.includes('T')) return s.split('T')[0]
+  if (s.includes(' ')) return s.split(' ')[0]
+  const d = new Date(s)
+  if (Number.isNaN(d.getTime())) return s
+  return d.toISOString().split('T')[0]
+}
+
+export const parseDateTimeValue = (value) => {
+  if (!value) return null
+  const s = String(value).trim()
+  const mysqlMatch = s.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/)
+  if (mysqlMatch) {
+    return new Date(`${mysqlMatch[1]}T${mysqlMatch[2]}:00`)
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return new Date(`${s}T00:00:00`)
+  const d = new Date(s.includes('T') || s.endsWith('Z') ? s : s.replace(' ', 'T'))
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+export const currentTimeHHMM = () => {
+  const d = new Date()
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
 export const formatDateTime = (date) => {
   if (!date) return '—'
-  return new Date(date).toLocaleString('en-IN', {
+  const d = parseDateTimeValue(date)
+  if (!d || Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleString('en-IN', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -277,13 +307,13 @@ export const computeExpectedCheckOut = (booking, customer) => {
 
 /** Actual check-out only — no computed or placeholder values */
 export const getActualCheckOutDateTime = (customer, booking) => {
-  const raw = booking?.checkOutDateTime || customer?.checkOutDateTime || customer?.checkOutDate || customer?.exitDate
+  const raw = customer?.checkOutDateTime || customer?.checkOutDate || booking?.checkOutDateTime || customer?.exitDate
   if (!raw) return null
   return raw
 }
 
 export const getCheckInDateTime = (customer, booking) =>
-  booking?.checkInDateTime || customer?.checkInDateTime || customer?.checkInDate || null
+  customer?.checkInDateTime || customer?.checkInDate || booking?.checkInDateTime || booking?.checkInDate || null
 
 export const formatCheckInDateTime = (customer, booking) => {
   const raw = getCheckInDateTime(customer, booking)

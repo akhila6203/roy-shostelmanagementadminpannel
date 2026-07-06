@@ -13,7 +13,8 @@ import CustomerDetailCards from '../components/CustomerDetailCards'
 import { MergedCell, VerticalActions, CompactIconButton } from '../components/tableCells'
 import { useAuth, useAppDispatch, useHotel, useBookings, useCustomers, useMonthlyPayments } from '../hooks/useStore'
 import { useVacancyOptions } from '../hooks/useVacancyOptions'
-import { formatCurrency, ROLES, getPaymentStatus, formatStayDuration, matchSearch } from '../utils/helpers'
+import { formatCurrency, ROLES, getPaymentStatus, formatStayDuration, matchSearch, normalizeDateKey, currentTimeHHMM } from '../utils/helpers'
+import { resolveImageForSubmit } from '../utils/fileHelpers'
 import PageToolbar from '../components/PageToolbar'
 import { filterFieldSx, primaryButtonSx, toolbarEqualFieldSx, toolbarButtonSx } from '../utils/layout'
 import { filterVacantBeds, normId } from '../utils/vacancyHelpers'
@@ -35,8 +36,8 @@ const emptyEditForm = {
   advancePaymentType: 'Cash', advancePaymentDate: '',
   balancePaymentType: 'Cash', balancePaymentDate: '',
   paymentStatus: 'pending',
-  checkOutDate: '', checkOutTime: '12:00',
-  extendedDate: '', extendedTime: '12:00', extendedAmount: '', extendedStatus: 'pending',
+  checkOutDate: '', checkOutTime: currentTimeHHMM(),
+  extendedDate: '', extendedTime: currentTimeHHMM(), extendedAmount: '', extendedStatus: 'pending',
   extendedPaymentType: 'Cash', extendedPaymentDate: '',
   shiftDate: '', newFloorId: '', newRoomId: '', newBedId: '',
 }
@@ -59,6 +60,8 @@ const BookingsContent = () => {
   const [editForm, setEditForm] = useState(emptyEditForm)
   const [editFormErrors, setEditFormErrors] = useState({})
   const [editSnapshot, setEditSnapshot] = useState(null)
+  const [editPhotoData, setEditPhotoData] = useState(null)
+  const [editSaving, setEditSaving] = useState(false)
   const updateEditForm = (patch) => setEditForm((prev) => ({ ...prev, ...patch }))
 
   const vacancy = useVacancyOptions({ enabled: drawerOpen || !!editBooking, debugLabel: 'BookingForm' })
@@ -147,10 +150,7 @@ customer: customer ? {
       rows = rows.filter((r) => matchSearch(q, r.customerName, r.phone, r.roomNumber, r.bedNumber, r.floorNumber))
     }
     if (bookingDate) {
-      rows = rows.filter((r) => {
-        const d = r.checkInDateTime?.split('T')[0] || r.checkInDateTime
-        return d === bookingDate
-      })
+      rows = rows.filter((r) => normalizeDateKey(r.checkInDateTime || r.bookingDate) === bookingDate)
     }
     if (paymentFilter) {
       rows = rows.filter((r) => r.paymentStatus === paymentFilter)
@@ -267,15 +267,19 @@ customer: customer ? {
     const checkout = splitDateTime(b.checkOutDateTime || '')
     const snapshot = {
       checkOutDate: checkout.date,
-      checkOutTime: checkout.time || '12:00',
+      checkOutTime: checkout.time || '',
       extendedDate: ext.date,
-      extendedTime: ext.time || '12:00',
+      extendedTime: ext.time || '',
+      extendedAmount: String(b.extendedAmount ?? 0),
       extendedStatus: b.extendedStatus || 'pending',
       extendedPaymentType: b.extendedPaymentType || 'Cash',
-      extendedPaymentDate: b.extendedPaymentDate?.split('T')[0] || '',
+      extendedPaymentDate: b.extendedPaymentDate?.split(/[T ]/)[0] || '',
+      balancePaymentStatus: b.paymentStatus === 'completed' && (b.balanceAmount ?? 0) <= 0 ? 'completed' : 'pending',
     }
+    const nowTime = currentTimeHHMM()
     setEditSnapshot(snapshot)
     setEditBooking(b)
+    setEditPhotoData(null)
     setEditFormErrors({})
     setEditForm({
       name: b.customerName || customer?.name || '',
@@ -295,10 +299,10 @@ customer: customer ? {
       balancePaymentStatus: b.paymentStatus === 'completed' ? 'completed' : 'pending',
       paymentStatus: b.paymentStatus || getPaymentStatus(b.balanceAmount),
       checkOutDate: checkout.date,
-      checkOutTime: checkout.time || '12:00',
+      checkOutTime: checkout.time || nowTime,
       extendedDate: ext.date,
-      extendedTime: ext.time || '12:00',
-      extendedAmount: '',
+      extendedTime: ext.time || nowTime,
+      extendedAmount: String(b.extendedAmount ?? 0),
       extendedStatus: b.extendedStatus || 'pending',
       extendedPaymentType: b.extendedPaymentType || 'Cash',
       extendedPaymentDate: b.extendedPaymentDate?.split('T')[0] || '',
@@ -310,7 +314,9 @@ customer: customer ? {
   }
 
   const handleEditSave = async () => {
-    if (!editBooking) return
+    if (!editBooking || editSaving) return
+
+    const nowTime = currentTimeHHMM()
 
     const identityErrors = validateIdentityFields(editForm)
     if (Object.keys(identityErrors).length) {
@@ -362,15 +368,31 @@ customer: customer ? {
       status: editBooking.status,
     }
 
-    if (balanceMarkedPaid && newBalance > 0) {
+    if (editPhotoData) {
+      const src = editPhotoData.customer || editBooking
+      const [photo, aadhaarFront, aadhaarBack] = await Promise.all([
+        resolveImageForSubmit(editPhotoData.photoFile, src?.photo, 'photo'),
+        resolveImageForSubmit(editPhotoData.aadhaarFile, src?.aadhaarFront || src?.aadhaarDoc, 'aadhaarFront'),
+        resolveImageForSubmit(editPhotoData.aadhaarBackFile, src?.aadhaarBack, 'aadhaarBack'),
+      ])
+      if (photo) payload.photo = photo
+      if (aadhaarFront) payload.aadhaarFront = aadhaarFront
+      if (aadhaarBack) payload.aadhaarBack = aadhaarBack
+    }
+
+    const balanceNewlyPaid = editSnapshot?.balancePaymentStatus !== 'completed' && balanceMarkedPaid
+
+    if (balanceNewlyPaid && newBalance > 0) {
+      payload.recordNewBalancePayment = true
       payload.balancePaymentAmount = newBalance
       payload.balancePaymentType = editForm.balancePaymentType || 'Cash'
       if (editForm.balancePaymentDate) {
-        payload.balancePaymentDate = combineDateAndTime(editForm.balancePaymentDate, editForm.paymentTime || '12:00')
+        payload.balancePaymentDate = combineDateAndTime(editForm.balancePaymentDate, editForm.paymentTime || nowTime)
         payload.paymentType = editForm.balancePaymentType || 'Cash'
       }
-    } else if (editForm.balancePaymentDate && newBalance > 0) {
-      payload.balancePaymentDate = combineDateAndTime(editForm.balancePaymentDate, editForm.paymentTime || '12:00')
+    } else if (editForm.balancePaymentDate && newBalance > 0 && balanceNewlyPaid) {
+      payload.recordNewBalancePayment = true
+      payload.balancePaymentDate = combineDateAndTime(editForm.balancePaymentDate, editForm.paymentTime || nowTime)
       payload.balancePaymentAmount = newBalance
       payload.balancePaymentType = editForm.balancePaymentType
       payload.paymentType = editForm.balancePaymentType
@@ -383,7 +405,7 @@ customer: customer ? {
       editForm.checkOutTime !== editSnapshot.checkOutTime
     )
     if (checkoutChanged && editForm.checkOutDate) {
-      payload.checkOutDateTime = combineDateAndTime(editForm.checkOutDate, editForm.checkOutTime || '12:00')
+      payload.checkOutDateTime = combineDateAndTime(editForm.checkOutDate, editForm.checkOutTime || nowTime)
       payload.status = 'completed'
     }
 
@@ -394,26 +416,27 @@ customer: customer ? {
       payload.shiftDate = editForm.shiftDate
     }
 
+    const extAmount = Number(editForm.extendedAmount) || 0
+    const prevExtAmount = Number(editSnapshot?.extendedAmount ?? editBooking.extendedAmount ?? 0)
     const extChanged = editSnapshot && (
       editForm.extendedDate !== editSnapshot.extendedDate ||
       editForm.extendedTime !== editSnapshot.extendedTime ||
       editForm.extendedStatus !== editSnapshot.extendedStatus ||
       editForm.extendedPaymentType !== editSnapshot.extendedPaymentType ||
       editForm.extendedPaymentDate !== editSnapshot.extendedPaymentDate ||
-      Number(editForm.extendedAmount) > 0
+      extAmount !== prevExtAmount
     )
-    const extAmount = Number(editForm.extendedAmount) || 0
     if (extChanged && editForm.extendedDate) {
       payload.extendedUpto = combineDateAndTime(editForm.extendedDate, editForm.extendedTime)
-      if (extAmount > 0) {
-        payload.extendedAmount = (editBooking.extendedAmount || 0) + extAmount
-        payload.totalAmount = newTotal + extAmount
-        payload.balanceAmount = (payload.balanceAmount ?? effectiveBalance) + extAmount
+      payload.extendedAmount = extAmount
+      if (extAmount !== prevExtAmount) {
+        payload.totalAmount = newTotal + (extAmount - prevExtAmount)
+        payload.balanceAmount = Math.max(0, (payload.balanceAmount ?? effectiveBalance) + (extAmount - prevExtAmount))
       }
       payload.extendedStatus = editForm.extendedStatus
       payload.extendedPaymentType = editForm.extendedPaymentType
       payload.extendedPaymentDate = editForm.extendedPaymentDate
-        ? combineDateAndTime(editForm.extendedPaymentDate, '12:00')
+        ? combineDateAndTime(editForm.extendedPaymentDate, nowTime)
         : null
       if (editForm.extendedStatus !== 'completed') {
         payload.paymentStatus = 'pending'
@@ -421,6 +444,7 @@ customer: customer ? {
     }
 
     try {
+      setEditSaving(true)
       await bookingsApi.update(editBooking.id, payload)
       await reloadBookingData()
       toast.success('Booking updated')
@@ -429,6 +453,8 @@ customer: customer ? {
       setEditForm(emptyEditForm)
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to update booking')
+    } finally {
+      setEditSaving(false)
     }
   }
 
@@ -618,16 +644,16 @@ customer: customer ? {
 
       <RightDrawer
         open={!!editBooking}
-        onClose={() => { setEditBooking(null); setEditSnapshot(null); setEditForm(emptyEditForm); setEditFormErrors({}) }}
+        onClose={() => { setEditBooking(null); setEditSnapshot(null); setEditForm(emptyEditForm); setEditFormErrors({}); setEditPhotoData(null) }}
         title={`Edit Booking — ${editBooking?.customerName || ''}`}
         variant="booking"
         footer={
           <>
-            <Button onClick={() => { setEditBooking(null); setEditSnapshot(null); setEditForm(emptyEditForm); setEditFormErrors({}) }} sx={{ height: 44 }}>
+            <Button onClick={() => { setEditBooking(null); setEditSnapshot(null); setEditForm(emptyEditForm); setEditFormErrors({}); setEditPhotoData(null) }} sx={{ height: 44 }}>
               Cancel
             </Button>
-            <Button variant="contained" onClick={handleEditSave} sx={primaryButtonSx}>
-              Save Changes
+            <Button variant="contained" onClick={handleEditSave} disabled={editSaving} sx={primaryButtonSx}>
+              {editSaving ? 'Saving…' : 'Save Changes'}
             </Button>
           </>
         }
@@ -642,6 +668,7 @@ customer: customer ? {
             form={editForm}
             onChange={updateEditForm}
             errors={editFormErrors}
+            onPhotoDataChange={setEditPhotoData}
             onBlurField={(field) => {
               const fieldErrors = validateIdentityFields(editForm)
               setEditFormErrors((prev) => ({

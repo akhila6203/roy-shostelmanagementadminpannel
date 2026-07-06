@@ -222,6 +222,21 @@ const deleteRoom = async (id) => {
   if (inUse) {
     throw Object.assign(new Error('Room is in use'), { status: 400 })
   }
+
+  const [activeBookings] = await query(
+    'SELECT id FROM bookings WHERE room_id = ? AND status IN ("active", "booked", "reserved") LIMIT 1',
+    [id],
+  )
+  if (activeBookings.length) {
+    throw Object.assign(new Error('Room has an active booking'), { status: 400 })
+  }
+
+  await query('UPDATE bookings SET bed_id = NULL, room_id = NULL WHERE room_id = ?', [id])
+  const bedIds = bedRows.map((b) => b.id).filter(Boolean)
+  if (bedIds.length) {
+    const placeholders = bedIds.map(() => '?').join(',')
+    await query(`UPDATE monthly_tenants SET bed_id = NULL WHERE bed_id IN (${placeholders})`, bedIds)
+  }
   await query('DELETE FROM beds WHERE room_id = ?', [id])
   const [result] = await query('DELETE FROM rooms WHERE id = ?', [id])
   if (!result.affectedRows) {
@@ -267,6 +282,17 @@ const deleteBed = async (bedId) => {
     throw Object.assign(new Error('Bed is in use'), { status: 400 })
   }
 
+  const [activeBookings] = await query(
+    'SELECT id FROM bookings WHERE bed_id = ? AND status IN ("active", "booked", "reserved") LIMIT 1',
+    [bedId],
+  )
+  if (activeBookings.length) {
+    throw Object.assign(new Error('Bed has an active booking'), { status: 400 })
+  }
+
+  await query('UPDATE bookings SET bed_id = NULL WHERE bed_id = ?', [bedId])
+  await query('UPDATE monthly_tenants SET bed_id = NULL WHERE bed_id = ?', [bedId])
+
   const roomId = bed.room_id
   await query('DELETE FROM beds WHERE id = ?', [bedId])
 
@@ -274,6 +300,7 @@ const deleteBed = async (bedId) => {
   const count = Number(remaining[0]?.count || 0)
 
   if (count === 0) {
+    await query('UPDATE bookings SET room_id = NULL WHERE room_id = ?', [roomId])
     await query('DELETE FROM rooms WHERE id = ?', [roomId])
   } else {
     const [costRows] = await query('SELECT AVG(cost) AS avgCost FROM beds WHERE room_id = ?', [roomId])

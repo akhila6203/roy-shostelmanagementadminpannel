@@ -179,6 +179,10 @@ export const monthlyPaymentsApi = {
     console.log('API Request Started: GET /monthly-payments/' + id)
     return unwrap(await api.get(`/monthly-payments/${id}`))
   },
+  getByCustomerId: async (customerId) => {
+    console.log('API Request Started: GET /monthly-payments/by-customer/' + customerId)
+    return unwrap(await api.get(`/monthly-payments/by-customer/${customerId}`))
+  },
   dues: async (params) => {
     console.log('API Request Started: GET /monthly-payments/dues')
     return unwrap(await api.get('/monthly-payments/dues', { params }))

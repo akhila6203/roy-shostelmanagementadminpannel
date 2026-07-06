@@ -1,6 +1,7 @@
 import { TextField, Box } from '@mui/material'
 import DatePickerField from './DatePickerField'
 import { fieldSx } from '../utils/layout'
+import { currentTimeHHMM } from '../utils/helpers'
 
 const timeFieldSx = {
   ...fieldSx,
@@ -37,26 +38,40 @@ const DateTimeSplitField = ({
   </Box>
 )
 
+/** Store local wall-clock time as MySQL datetime string (no UTC shift). */
 export const combineDateAndTime = (date, time) => {
   if (!date) return ''
-  const t = time || '00:00'
-  const parsed = new Date(`${date}T${t}`)
-  if (Number.isNaN(parsed.getTime())) {
-    throw new Error(`Invalid date/time: ${date} ${t}`)
-  }
-  return parsed.toISOString()
+  const t = time || currentTimeHHMM()
+  const [h, m] = String(t).split(':')
+  const hh = String(h).padStart(2, '0')
+  const mm = String(m ?? '0').padStart(2, '0')
+  return `${date} ${hh}:${mm}:00`
 }
 
-export const splitDateTime = (iso) => {
-  if (!iso) return { date: '', time: '' }
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) {
-    const [datePart] = iso.split('T')
-    return { date: datePart || iso, time: '12:00' }
+export const splitDateTime = (value) => {
+  if (!value) return { date: '', time: '' }
+  const s = String(value).trim()
+
+  const mysqlMatch = s.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/)
+  if (mysqlMatch) {
+    return { date: mysqlMatch[1], time: mysqlMatch[2] }
   }
-  const date = d.toISOString().split('T')[0]
-  const time = d.toTimeString().slice(0, 5)
-  return { date, time }
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    return { date: s, time: currentTimeHHMM() }
+  }
+
+  const d = new Date(s.includes('T') || s.endsWith('Z') ? s : s.replace(' ', 'T'))
+  if (!Number.isNaN(d.getTime())) {
+    const pad = (n) => String(n).padStart(2, '0')
+    return {
+      date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+      time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+    }
+  }
+
+  const [datePart] = s.split(/[T ]/)
+  return { date: datePart || '', time: currentTimeHHMM() }
 }
 
 export default DateTimeSplitField

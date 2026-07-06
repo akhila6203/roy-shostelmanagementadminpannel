@@ -6,6 +6,13 @@ const {
   validateSplitPayments,
   parseMonthYear,
 } = require('../utils/monthlyPaymentUtils')
+const getSplitLabel = (notes) => {
+  const n = (notes || '').toLowerCase()
+  if (n.includes('advance') || n.includes('security')) return 'Advance'
+  if (n.includes('rent')) return 'Rent'
+  return 'Rent'
+}
+
 const mapSplit = (row) => ({
   id: row.id,
   amount: Number(row.amount),
@@ -13,6 +20,7 @@ const mapSplit = (row) => ({
   transactionId: row.transaction_id || '',
   paymentDate: row.payment_date,
   notes: row.notes || '',
+  paymentLabel: getSplitLabel(row.notes),
 })
 
 const isAdvanceOnlySplit = (splits) =>
@@ -67,13 +75,7 @@ const mapTenant = (row, paymentHistory = [], splitsByPayment = {}) => ({
   dueDay: row.due_day,
   lastPaidMonth: resolveLastPaidRentMonth(paymentHistory, splitsByPayment),
   status: row.status,
-  paymentHistory: paymentHistory
-    .filter((p) => {
-      const splits = splitsByPayment[p.id] || []
-      if (isAdvanceOnlySplit(splits)) return false
-      return Number(p.amount_paid ?? 0) > 0 || splits.length > 0
-    })
-    .map((p) => mapPaymentRecord(p, splitsByPayment[p.id] || [])),
+  paymentHistory: paymentHistory.map((p) => mapPaymentRecord(p, splitsByPayment[p.id] || [])),
 })
 
 const loadSplitsForPayments = async (paymentIds) => {
@@ -359,7 +361,7 @@ const createTenant = async (data) => {
     const customerId = generateId('cust')
     const tenantId = generateId('mp')
     const customerName = data.customerName || data.name
-    const checkInDate = (data.checkInDateTime || '').split('T')[0] || new Date().toISOString().split('T')[0]
+    const checkInDate = (data.checkInDateTime || '').split(/[T ]/)[0] || new Date().toISOString().split('T')[0]
     const monthlyRent = Number(data.monthlyRent) || 0
     const advancePaid = Number(data.advancePaid) || 0
     const dueDay = Number(data.dueDay) || 1
@@ -552,13 +554,18 @@ const updateTenant = async (id, data) => {
 
     const checkoutDt = data.checkOutDateTime && data.checkOutDateTime !== '' ? data.checkOutDateTime : null
     const isTenantCheckout = Boolean(checkoutDt)
-    if (isTenantCheckout && existing.bed_id) {
-      await conn.execute('UPDATE beds SET status="vacant", customer_id=NULL WHERE id=?', [existing.bed_id])
+    if (isTenantCheckout) {
+      if (existing.bed_id) {
+        await conn.execute('UPDATE beds SET status="vacant", customer_id=NULL WHERE id=?', [existing.bed_id])
+      }
       const checkoutDate = (checkoutDt || '').split('T')[0] || new Date().toISOString().split('T')[0]
       await conn.execute(
         'UPDATE customers SET status="checked-out", check_out_date=?, check_out_datetime=? WHERE id=?',
         [checkoutDate, checkoutDt, existing.customer_id],
       )
+      await conn.execute('DELETE FROM monthly_tenants WHERE id = ?', [id])
+      await conn.commit()
+      return { id, checkedOut: true }
     }
 
     await conn.commit()
@@ -584,6 +591,64 @@ const refreshPendingStatuses = async () => {
   `)
 }
 
+const sumAdvanceFromSplits = (history, splitsByPayment) => {
+  let total = 0
+  for (const p of history) {
+    for (const s of splitsByPayment[p.id] || []) {
+      const notes = (s.notes || '').toLowerCase()
+      if (notes.includes('advance') || notes.includes('security')) {
+        total += Number(s.amount || 0)
+      }
+    }
+  }
+  return total
+}
+
+const getCustomerMonthlyDetails = async (customerId) => {
+  const [customers] = await query('SELECT * FROM customers WHERE id = ?', [customerId])
+  const customer = customers[0]
+  if (!customer) {
+    throw Object.assign(new Error('Customer not found'), { status: 404 })
+  }
+
+  const stayType = (customer.stay_type || '').toLowerCase()
+  const [history] = await query(
+    'SELECT * FROM monthly_payments WHERE customer_id = ? ORDER BY due_date DESC',
+    [customerId],
+  )
+  const [tenantRows] = await query(
+    'SELECT * FROM monthly_tenants WHERE customer_id = ? LIMIT 1',
+    [customerId],
+  )
+  const tenantRow = tenantRows[0]
+
+  if (!tenantRow && !history.length && !['monthly', 'months'].includes(stayType)) {
+    return null
+  }
+
+  const splitsByPayment = await loadSplitsForPayments(history.map((h) => h.id))
+  const paymentHistory = history.map((p) => mapPaymentRecord(p, splitsByPayment[p.id] || []))
+  const advanceFromSplits = sumAdvanceFromSplits(history, splitsByPayment)
+
+  return {
+    id: tenantRow?.id || null,
+    customerId,
+    customerName: customer.name,
+    phone: customer.phone || '',
+    roomNumber: customer.room_number || tenantRow?.room_number || '',
+    monthlyRent: Number(tenantRow?.monthly_rent ?? customer.monthly_rent ?? 0),
+    dueDay: tenantRow?.due_day ?? customer.due_day ?? 1,
+    securityDeposit: Number(customer.security_deposit ?? 0) || advanceFromSplits,
+    advancePaid: Number(customer.security_deposit ?? 0) || advanceFromSplits,
+    lastPaidMonth: resolveLastPaidRentMonth(history, splitsByPayment),
+    status: tenantRow?.status || null,
+    paymentHistory,
+    checkInDateTime: customer.check_in_datetime,
+    checkOutDateTime: customer.check_out_datetime,
+    stayType: 'Monthly',
+  }
+}
+
 module.exports = {
   mapSplit,
   isAdvanceOnlySplit,
@@ -603,6 +668,7 @@ module.exports = {
   listPaid,
   updateTenant,
   refreshPendingStatuses,
+  getCustomerMonthlyDetails,
   mapTenant,
   mapPaymentRecord,
 }

@@ -77,7 +77,7 @@ const Accounts = () => {
     { field: 'description', headerName: 'Description', flex: 1, minWidth: 180 },
     { field: 'category', headerName: 'Category', width: 110 },
     { field: 'amount', headerName: 'Amount', width: 110, valueFormatter: (v) => formatCurrency(v) },
-    { field: 'createdBy', headerName: 'Created By', width: 120, valueFormatter: (v) => v || '—' },
+    // { field: 'createdBy', headerName: 'Created By', width: 120, valueFormatter: (v) => v || '—' },
     {
       field: 'actions',
       headerName: 'Actions',
@@ -208,7 +208,7 @@ const Accounts = () => {
               ['Description', viewRow.description || '—'],
               ['Category', viewRow.category || '—'],
               ['Amount', formatCurrency(viewRow.amount)],
-              ['Created By', viewRow.createdBy || '—'],
+              // ['Created By', viewRow.createdBy || '—'],
             ].map(([label, value]) => (
               <Box key={label} sx={{ display: 'flex', justifyContent: 'space-between', py: 0.75, borderBottom: '1px solid #f1f5f9', '&:last-child': { borderBottom: 0 } }}>
                 <Typography variant="body2" sx={{ color: '#64748b' }}>{label}</Typography>

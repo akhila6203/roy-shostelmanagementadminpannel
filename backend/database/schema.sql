@@ -131,7 +131,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   customer_id VARCHAR(36) NOT NULL,
   customer_name VARCHAR(150) NOT NULL,
   phone VARCHAR(20),
-  bed_id VARCHAR(36) NOT NULL,
+  bed_id VARCHAR(36) NULL,
   room_id VARCHAR(36) NOT NULL,
   room_number VARCHAR(20) NOT NULL,
   bed_number INT NOT NULL,
@@ -166,8 +166,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE,
-  FOREIGN KEY (bed_id) REFERENCES beds(id),
-  FOREIGN KEY (room_id) REFERENCES rooms(id)
+  FOREIGN KEY (bed_id) REFERENCES beds(id) ON DELETE SET NULL,
+  FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE SET NULL
 );
 
 -- Booking Payments

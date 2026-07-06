@@ -9,7 +9,7 @@ import PaymentStatusBadge from '../components/PaymentStatusBadge'
 import { useCustomers, useBookings, useAppDispatch, useHotel } from '../hooks/useStore'
 import { formatCurrency, formatDate } from '../utils/helpers'
 import { customersApi } from '../services/endpoints'
-import { loadCustomers, loadBookings, loadRooms } from '../services/dataService'
+import { loadCustomers, loadBookings, loadRooms, loadMonthlyPayments } from '../services/dataService'
 import toast from 'react-hot-toast'
 
 const Checkout = () => {
@@ -28,6 +28,7 @@ const Checkout = () => {
       loadCustomers(dispatch),
       loadBookings(dispatch),
       loadRooms(dispatch),
+      loadMonthlyPayments(dispatch),
     ])
       .catch(console.error)
       .finally(() => setInitialLoading(false))

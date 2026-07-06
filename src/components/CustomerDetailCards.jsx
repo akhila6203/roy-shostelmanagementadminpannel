@@ -1,8 +1,8 @@
 import { Avatar } from '@mui/material'
-import { User, CreditCard, Building2, Clock, CalendarClock } from 'lucide-react'
+import { User, CreditCard, Building2, Clock, CalendarClock, DoorOpen } from 'lucide-react'
 import {
   formatCurrency, displayValue, mapStayTypeLabel, getImageSrc,
-  formatCheckInDateTime, formatCheckOutDateTime,
+  formatCheckInDateTime, formatCheckOutDateTime, formatDateTime, formatDate,
 } from '../utils/helpers'
 import { getDueDateLabel } from '../utils/monthlyPaymentHelpers'
 import DocumentSection from './DocumentSection'
@@ -30,18 +30,39 @@ const hasPaymentData = (record) => {
   return paid > 0 || (record.payments?.length > 0)
 }
 
-const CustomerDetailCards = ({ customer, booking, bed, monthlyTenant }) => {
-  const stayType = mapStayTypeLabel(customer.stayType || booking?.stayType)
-  const isMonthly = stayType === 'Monthly'
-  // const photo = getImageSrc(customer.photo || booking?.photo)
-  const photo = getImageSrc(
-  customer.photo ||
-  customer.photo_url ||
-  booking?.photo ||
-  booking?.photo_url
-)
+const getPaymentTypeLabel = (payment) => {
+  if (payment.paymentLabel) return payment.paymentLabel
+  const notes = (payment.notes || '').toLowerCase()
+  if (notes.includes('advance') || notes.includes('security')) return 'Advance'
+  return 'Rent'
+}
 
-  const paymentHistory = (monthlyTenant?.paymentHistory || []).filter(hasPaymentData)
+const CustomerDetailCards = ({ customer, booking, bed, monthlyTenant }) => {
+  const stayType = mapStayTypeLabel(customer.stayType || booking?.stayType || monthlyTenant?.stayType)
+  const isMonthly = stayType === 'Monthly'
+  const monthly = monthlyTenant || null
+
+  const photo = getImageSrc(
+    customer.photo ||
+    customer.photo_url ||
+    booking?.photo ||
+    booking?.photo_url,
+  )
+
+  const paymentHistory = (monthly?.paymentHistory || []).filter(hasPaymentData)
+  const monthlyRent = monthly?.monthlyRent ?? customer.monthlyRent ?? 0
+  const securityDeposit = monthly?.securityDeposit ?? monthly?.advancePaid ?? customer.securityDeposit ?? 0
+
+  const checkInCustomer = {
+    ...customer,
+    checkInDateTime: customer.checkInDateTime || monthly?.checkInDateTime,
+    checkInDate: customer.checkInDate,
+  }
+  const checkOutCustomer = {
+    ...customer,
+    checkOutDateTime: customer.checkOutDateTime || monthly?.checkOutDateTime,
+    checkOutDate: customer.checkOutDate,
+  }
 
   return (
     <div className="space-y-2">
@@ -68,19 +89,21 @@ const CustomerDetailCards = ({ customer, booking, bed, monthlyTenant }) => {
 
       <DetailCard title="Booking Info" icon={Building2}>
         <DetailRow label="Floor" value={bed?.floorNumber ?? customer.floorNumber} />
-        <DetailRow label="Room" value={customer.roomNumber} />
+        <DetailRow label="Room" value={customer.roomNumber || monthly?.roomNumber} />
         <DetailRow label="Bed" value={customer.bedNumber} />
-        <DetailRow label="Check-In" value={formatCheckInDateTime(customer, booking)} />
-        <DetailRow label="Check Out" value={formatCheckOutDateTime(customer, booking)} />
+        <DetailRow label="Stay Type" value={stayType} />
+        <DetailRow label="Check-In" value={formatCheckInDateTime(checkInCustomer, booking)} />
+        <DetailRow label="Check Out" value={formatCheckOutDateTime(checkOutCustomer, booking)} />
         {isMonthly && (
           <>
-            <DetailRow label="Rent" value={formatCurrency(monthlyTenant?.monthlyRent ?? customer.monthlyRent)} />
-            <DetailRow label="Due Day" value={monthlyTenant ? getDueDateLabel(monthlyTenant.dueDay) : customer.dueDay} />
+            <DetailRow label="Monthly Rent" value={formatCurrency(monthlyRent)} />
+            <DetailRow label="Due Day" value={monthly ? getDueDateLabel(monthly.dueDay) : (customer.dueDay ? getDueDateLabel(customer.dueDay) : '—')} />
+            {monthly?.lastPaidMonth && <DetailRow label="Last Paid" value={monthly.lastPaidMonth} />}
           </>
         )}
       </DetailCard>
 
-      {booking && (
+      {booking && !isMonthly && (
         <DetailCard title="Payment Info" icon={CreditCard}>
           <DetailRow label="Advance" value={formatCurrency(booking.advancePaid)} />
           <DetailRow label="Total" value={formatCurrency(booking.totalAmount)} />
@@ -89,62 +112,70 @@ const CustomerDetailCards = ({ customer, booking, bed, monthlyTenant }) => {
         </DetailCard>
       )}
 
+      {isMonthly && (
+        <DetailCard title="Payment Info" icon={CreditCard}>
+          <DetailRow label="Security Deposit" value={formatCurrency(securityDeposit)} />
+          <DetailRow label="Monthly Rent" value={formatCurrency(monthlyRent)} />
+          {monthly?.lastPaidMonth && <DetailRow label="Last Paid Month" value={monthly.lastPaidMonth} />}
+          {monthly?.status && <DetailRow label="Rent Status" value={monthly.status} />}
+        </DetailCard>
+      )}
+
       {isMonthly && paymentHistory.length > 0 && (
         <DetailCard title="Monthly Payments" icon={Clock}>
-          {paymentHistory.map((record) => (
-            <div key={record.id || record.month} className="col-span-full mb-2 last:mb-0 pb-2 last:pb-0 border-b last:border-0 border-slate-100">
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-semibold">{record.month}</span>
-                <MonthlyPaymentStatusBadge status={record.paymentStatus || record.status} />
+          {paymentHistory.map((record) => {
+            const advanceTotal = (record.payments || [])
+              .filter((p) => getPaymentTypeLabel(p) === 'Advance')
+              .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+
+            return (
+              <div key={record.id || record.month} className="col-span-full mb-2 last:mb-0 pb-2 last:pb-0 border-b last:border-0 border-slate-100">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-semibold">{record.month}</span>
+                  <MonthlyPaymentStatusBadge status={record.paymentStatus || record.status} />
+                </div>
+                <DetailRow label="Rent" value={formatCurrency(record.totalRent ?? monthlyRent)} />
+                <DetailRow label="Paid" value={formatCurrency(record.totalPaid ?? 0)} />
+                {advanceTotal > 0 && <DetailRow label="Advance" value={formatCurrency(advanceTotal)} />}
+                {(record.balanceAmount ?? 0) > 0 && <DetailRow label="Balance" value={formatCurrency(record.balanceAmount)} />}
+                {record.payments?.map((p) => (
+                  <p key={p.id} className="text-[10px] text-slate-600 pl-1">
+                    {formatCurrency(p.amount)} · {p.paymentMode} · {getPaymentTypeLabel(p)}
+                  </p>
+                ))}
               </div>
-              <DetailRow label="Rent" value={formatCurrency(record.totalRent ?? monthlyTenant.monthlyRent)} />
-              <DetailRow label="Paid" value={formatCurrency(record.totalPaid ?? 0)} />
-              {(record.balanceAmount ?? 0) > 0 && <DetailRow label="Balance" value={formatCurrency(record.balanceAmount)} />}
-              {record.payments?.map((p) => (
-                <p key={p.id} className="text-[10px] text-slate-600 pl-1">{formatCurrency(p.amount)} · {p.paymentMode}</p>
-              ))}
-            </div>
-          ))}
+            )
+          })}
         </DetailCard>
       )}
 
       <DocumentSection customer={{
-  ...customer,
-  photo:
-    customer.photo ||
-    customer.photo_url ||
-    booking?.photo ||
-    booking?.photo_url,
-
-  aadhaarDoc:
-    customer.aadhaarDoc ||
-    customer.aadhaar_doc_url ||
-    booking?.aadhaarDoc ||
-    booking?.aadhaar_doc_url,
-
-  aadhaarFront:
-    customer.aadhaarFront ||
-    customer.aadhaar_front_url ||
-    customer.aadhaarDoc ||
-    customer.aadhaar_doc_url ||
-    booking?.aadhaarFront ||
-    booking?.aadhaar_front_url ||
-    booking?.aadhaarDoc ||
-    booking?.aadhaar_doc_url,
-
-  aadhaarBack:
-    customer.aadhaarBack ||
-    customer.aadhaar_back_url ||
-    booking?.aadhaarBack ||
-    booking?.aadhaar_back_url,
-}} />
-      {/* <DocumentSection customer={{
         ...customer,
-        photo: customer.photo || booking?.photo,
-        aadhaarDoc: customer.aadhaarDoc || booking?.aadhaarDoc,
-        aadhaarFront: customer.aadhaarFront || customer.aadhaar_front_url || booking?.aadhaarFront || booking?.aadhaarDoc,
-        aadhaarBack: customer.aadhaarBack || customer.aadhaar_back_url || booking?.aadhaarBack,
-      }} /> */}
+        photo:
+          customer.photo ||
+          customer.photo_url ||
+          booking?.photo ||
+          booking?.photo_url,
+        aadhaarDoc:
+          customer.aadhaarDoc ||
+          customer.aadhaar_doc_url ||
+          booking?.aadhaarDoc ||
+          booking?.aadhaar_doc_url,
+        aadhaarFront:
+          customer.aadhaarFront ||
+          customer.aadhaar_front_url ||
+          customer.aadhaarDoc ||
+          customer.aadhaar_doc_url ||
+          booking?.aadhaarFront ||
+          booking?.aadhaar_front_url ||
+          booking?.aadhaarDoc ||
+          booking?.aadhaar_doc_url,
+        aadhaarBack:
+          customer.aadhaarBack ||
+          customer.aadhaar_back_url ||
+          booking?.aadhaarBack ||
+          booking?.aadhaar_back_url,
+      }} />
 
       {customer.notes && (
         <DetailCard title="Notes" icon={User}>
@@ -153,9 +184,23 @@ const CustomerDetailCards = ({ customer, booking, bed, monthlyTenant }) => {
       )}
 
       {booking?.extendedUpto && (
-        <DetailCard title="Extended" icon={CalendarClock}>
-          <DetailRow label="Until" value={new Date(booking.extendedUpto).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} />
+        <DetailCard title="Extended Stay" icon={CalendarClock}>
+          <DetailRow label="Until" value={formatDateTime(booking.extendedUpto)} />
           <DetailRow label="Amount" value={formatCurrency(booking.extendedAmount)} />
+          <DetailRow label="Status" value={booking.extendedStatus || '—'} />
+          {booking.extendedPaymentType && <DetailRow label="Payment Type" value={booking.extendedPaymentType} />}
+        </DetailCard>
+      )}
+
+      {booking?.shifts?.length > 0 && (
+        <DetailCard title="Room Shift History" icon={DoorOpen}>
+          {booking.shifts.map((shift, idx) => (
+            <div key={shift.id || idx} className="col-span-full mb-2 last:mb-0 pb-2 last:pb-0 border-b last:border-0 border-slate-100">
+              <DetailRow label="From" value={`Floor ${shift.oldFloorNumber ?? '—'} / Room ${shift.oldRoomNumber ?? '—'} / Bed ${shift.oldBedNumber ?? '—'}`} />
+              <DetailRow label="To" value={`Floor ${shift.newFloorNumber ?? '—'} / Room ${shift.newRoomNumber ?? '—'} / Bed ${shift.newBedNumber ?? '—'}`} />
+              <DetailRow label="Shift Date" value={shift.shiftDate ? formatDate(shift.shiftDate) : '—'} />
+            </div>
+          ))}
         </DetailCard>
       )}
     </div>

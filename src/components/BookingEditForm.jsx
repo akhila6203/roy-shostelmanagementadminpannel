@@ -1,10 +1,12 @@
-import { useMemo } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { TextField, MenuItem, Typography, Box } from '@mui/material'
 import DatePickerField from './DatePickerField'
 import DateTimeSplitField, { splitDateTime } from './DateTimeSplitField'
 import PaymentStatusSelect from './PaymentStatusSelect'
+import FileUpload from './FileUpload'
 import { getVacantFloors, getVacantRooms, getVacantBedsForRoom, filterVacantBeds } from '../utils/vacancyHelpers'
 import { formatCurrency } from '../utils/helpers'
+import { fileStateFromUrl } from '../utils/fileHelpers'
 import { sanitizeDigits, sanitizePan } from '../utils/validators'
 import { fieldSx, drawerFormStackSx, amountFieldSx, drawerSectionSx, drawerSelectMenuProps } from '../utils/layout'
 
@@ -71,6 +73,7 @@ const ValidatedField = ({
 
 const BookingEditForm = ({
   booking,
+  customer,
   floors,
   rooms,
   beds,
@@ -78,7 +81,30 @@ const BookingEditForm = ({
   onChange,
   errors = {},
   onBlurField,
+  onPhotoDataChange,
 }) => {
+  const [photoFile, setPhotoFile] = useState(null)
+  const [aadhaarFile, setAadhaarFile] = useState(null)
+  const [aadhaarBackFile, setAadhaarBackFile] = useState(null)
+
+  const imageSource = customer || booking
+
+  useEffect(() => {
+    if (!imageSource) return
+    setPhotoFile(fileStateFromUrl(imageSource.photo, 'photo.jpg'))
+    setAadhaarFile(fileStateFromUrl(imageSource.aadhaarFront || imageSource.aadhaarDoc, 'aadhaar-front.jpg'))
+    setAadhaarBackFile(fileStateFromUrl(imageSource.aadhaarBack, 'aadhaar-back.jpg'))
+  }, [booking?.id, customer?.id, imageSource])
+
+  useEffect(() => {
+    onPhotoDataChange?.({
+      photoFile,
+      aadhaarFile,
+      aadhaarBackFile,
+      customer,
+    })
+  }, [photoFile, aadhaarFile, aadhaarBackFile, customer, onPhotoDataChange])
+
   const vacantBedsList = useMemo(() => filterVacantBeds(beds), [beds])
 
   const vacantFloors = useMemo(
@@ -113,6 +139,15 @@ const BookingEditForm = ({
       <Section title="Identity Information">
         <ValidatedField label="Aadhaar Number" value={form.aadhaar} onChange={(v) => onChange({ aadhaar: v })} error={errors.aadhaar} required inputType="aadhaar" onBlur={() => onBlurField?.('aadhaar')} />
         <ValidatedField label="PAN Number" value={form.pan} onChange={(v) => onChange({ pan: v })} error={errors.pan} required inputType="pan" onBlur={() => onBlurField?.('pan')} />
+        <Box sx={{ gridColumn: '1 / -1' }}>
+          <FileUpload label="Photo" value={photoFile} onChange={setPhotoFile} accept="image/*" captureMode="user" />
+        </Box>
+        <Box sx={{ gridColumn: '1 / -1' }}>
+          <FileUpload label="Aadhaar Front" value={aadhaarFile} onChange={setAadhaarFile} accept="image/*" />
+        </Box>
+        <Box sx={{ gridColumn: '1 / -1' }}>
+          <FileUpload label="Aadhaar Back" value={aadhaarBackFile} onChange={setAadhaarBackFile} accept="image/*" />
+        </Box>
       </Section>
 
       <Section title="Booking Information">
@@ -197,7 +232,11 @@ const BookingEditForm = ({
           dateLabel="Extended Upto Date"
           timeLabel="Extended Upto Time"
           dateValue={form.extendedDate || extended.date}
-          timeValue={form.extendedTime || extended.time || '12:00'}
+          timeValue={
+            (form.extendedDate || extended.date)
+              ? (form.extendedTime || extended.time || '')
+              : ''
+          }
           onDateChange={(v) => onChange({ extendedDate: v })}
           onTimeChange={(v) => onChange({ extendedTime: v })}
         />

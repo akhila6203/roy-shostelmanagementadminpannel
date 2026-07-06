@@ -3,7 +3,7 @@ import { useForm, Controller } from 'react-hook-form'
 import { TextField, Button, MenuItem, Typography, Box } from '@mui/material'
 import dayjs from 'dayjs'
 import toast from 'react-hot-toast'
-import { formatCurrency } from '../../utils/helpers'
+import { formatCurrency, currentTimeHHMM } from '../../utils/helpers'
 import { fileStateFromUrl, resolveImageForSubmit } from '../../utils/fileHelpers'
 import { getVacantFloors, getVacantRooms, getVacantBedsForRoom, filterVacantBeds, enrichBedsWithRooms } from '../../utils/vacancyHelpers'
 import { fieldSx, primaryButtonSx, drawerFormStackSx, amountFieldSx, drawerSectionSx, drawerSelectMenuProps } from '../../utils/layout'
@@ -46,9 +46,23 @@ export const buildTenantFormDefaults = (tenant, customer, booking, beds = [], fl
   const bed = beds.find((b) => String(b.id) === String(bedId))
   const floor = bed ? floors.find((f) => String(f.id) === String(bed.floorId) || Number(f.number) === Number(bed.floorNumber)) : null
 
-  const checkIn = splitDateTime(tenant.checkInDateTime || booking?.checkInDateTime || customer?.checkInDate || tenant.checkInDate)
-  const checkOut = splitDateTime(tenant.checkOutDateTime || booking?.checkOutDateTime || tenant.checkOutDate || customer?.checkOutDate || '')
-
+  const checkIn = splitDateTime(
+    tenant.checkInDateTime ||
+    customer?.checkInDateTime ||
+    booking?.checkInDateTime ||
+    tenant.checkInDate ||
+    customer?.checkInDate ||
+    ''
+  )
+  
+  const checkOut = splitDateTime(
+    tenant.checkOutDateTime ||
+    customer?.checkOutDateTime ||
+    booking?.checkOutDateTime ||
+    tenant.checkOutDate ||
+    customer?.checkOutDate ||
+    ''
+  )
   return {
     name: tenant.customerName || customer?.name || '',
     phone: tenant.phone || customer?.phone || '',
@@ -67,7 +81,7 @@ export const buildTenantFormDefaults = (tenant, customer, booking, beds = [], fl
     checkInDate: checkIn.date || dayjs().format('YYYY-MM-DD'),
     checkInTime: checkIn.time || dayjs().format('HH:mm'),
     checkOutDate: checkOut.date || '',
-    checkOutTime: checkOut.time || '',
+    checkOutTime: checkOut.date ? (checkOut.time || currentTimeHHMM()) : currentTimeHHMM(),
     paymentDate: tenant.advancePaidDate || tenant.paymentDate || booking?.paymentDate || dayjs().format('YYYY-MM-DD'),
     paymentType: tenant.paymentType || booking?.paymentType || 'Cash',
     paymentStatus: tenant.paymentStatus || booking?.paymentStatus || 'pending',
@@ -159,6 +173,19 @@ const TenantForm = ({ floors, rooms, beds, onSubmit, onCancel, tenant, customer,
   )
 
   const currentBed = enrichedBeds.find((b) => String(b.id) === String(currentBedId))
+    || (currentBedId && customer ? {
+      id: currentBedId,
+      floorNumber: customer.floorNumber,
+      roomNumber: customer.roomNumber,
+      bedNumber: customer.bedNumber,
+      floorId: customer.floorId,
+    } : null)
+    || (tenant?.roomNumber ? {
+      id: currentBedId,
+      roomNumber: tenant.roomNumber,
+      floorNumber: customer?.floorNumber,
+      bedNumber: customer?.bedNumber,
+    } : null)
   const selectedBedData = enrichedBeds.find((b) => String(b.id) === String(selectedBed))
 
   useEffect(() => { if (!editMode) { setValue('roomId', ''); setValue('bedId', '') } }, [selectedFloor, setValue, editMode])
@@ -205,7 +232,7 @@ const TenantForm = ({ floors, rooms, beds, onSubmit, onCancel, tenant, customer,
 
     const checkInDateTime = combineDateAndTime(data.checkInDate, data.checkInTime)
     const checkOutDateTime = data.checkOutDate
-      ? combineDateAndTime(data.checkOutDate, data.checkOutTime || '12:00')
+      ? combineDateAndTime(data.checkOutDate, data.checkOutTime || currentTimeHHMM())
       : null
     const rent = Number(data.monthlyRent) || 0
 
@@ -288,9 +315,9 @@ const TenantForm = ({ floors, rooms, beds, onSubmit, onCancel, tenant, customer,
       <Section title="Stay Information">
         {editMode ? (
           <>
-            <TextField label="Floor" value={currentBed ? floors.find((f) => String(f.id) === String(currentBed.floorId))?.name || `Floor ${currentBed.floorNumber}` : '—'} InputProps={{ readOnly: true }} sx={fieldSx} fullWidth />
-            <TextField label="Room" value={currentBed?.roomNumber ? `Room ${currentBed.roomNumber}` : '—'} InputProps={{ readOnly: true }} sx={fieldSx} fullWidth />
-            <TextField label="Bed" value={currentBed ? `Bed ${currentBed.bedNumber}` : '—'} InputProps={{ readOnly: true }} sx={fieldSx} fullWidth />
+            <TextField label="Floor" value={currentBed?.floorNumber != null ? `Floor ${currentBed.floorNumber}` : (customer?.floorNumber != null ? `Floor ${customer.floorNumber}` : '—')} InputProps={{ readOnly: true }} sx={fieldSx} fullWidth />
+            <TextField label="Room" value={currentBed?.roomNumber ? `Room ${currentBed.roomNumber}` : (customer?.roomNumber ? `Room ${customer.roomNumber}` : tenant?.roomNumber ? `Room ${tenant.roomNumber}` : '—')} InputProps={{ readOnly: true }} sx={fieldSx} fullWidth />
+            <TextField label="Bed" value={currentBed?.bedNumber != null ? `Bed ${currentBed.bedNumber}` : (customer?.bedNumber != null ? `Bed ${customer.bedNumber}` : '—')} InputProps={{ readOnly: true }} sx={fieldSx} fullWidth />
           </>
         ) : (
           <>
@@ -415,9 +442,9 @@ const TenantForm = ({ floors, rooms, beds, onSubmit, onCancel, tenant, customer,
       {editMode && (
         <Section title="Room Shift">
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', gridColumn: '1 / -1' }}>Current Location</Typography>
-          <TextField label="Old Floor" value={currentBed?.floorNumber ?? '—'} InputProps={{ readOnly: true }} sx={fieldSx} fullWidth />
-          <TextField label="Old Room" value={currentBed?.roomNumber ?? '—'} InputProps={{ readOnly: true }} sx={fieldSx} fullWidth />
-          <TextField label="Old Bed" value={currentBed?.bedNumber ?? '—'} InputProps={{ readOnly: true }} sx={fieldSx} fullWidth />
+          <TextField label="Old Floor" value={currentBed?.floorNumber ?? customer?.floorNumber ?? '—'} InputProps={{ readOnly: true }} sx={fieldSx} fullWidth />
+          <TextField label="Old Room" value={currentBed?.roomNumber ?? customer?.roomNumber ?? tenant?.roomNumber ?? '—'} InputProps={{ readOnly: true }} sx={fieldSx} fullWidth />
+          <TextField label="Old Bed" value={currentBed?.bedNumber ?? customer?.bedNumber ?? '—'} InputProps={{ readOnly: true }} sx={fieldSx} fullWidth />
           <Controller name="shiftDate" control={control} render={({ field: { value, onChange } }) => (
             <DatePickerField label="Shift Date" value={value} onChange={onChange} sx={{ gridColumn: '1 / -1' }} />
           )} />

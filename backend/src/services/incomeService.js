@@ -58,7 +58,7 @@ const mapIncomeRow = (row) => ({
   description: row.description || '—',
   category: row.category || '—',
   amount: Number(row.amount) || 0,
-  createdBy: row.created_by_name || null,
+  // createdBy: row.created_by_name || null,
 })
 
 const buildIncomeFilters = ({ search, fromDate, toDate, date, view } = {}) => {

@@ -51,11 +51,11 @@ const mapBooking = (row, payments = [], shifts = []) => ({
   shifts,
 })
 
-const listBookings = async ({ status, search, checkInDate, paymentStatus, role } = {}) => {
+const listBookings = async ({ status, search, checkInDate, paymentStatus, role, forCustomers } = {}) => {
   let sql = `${BOOKING_WITH_CUSTOMER_SELECT} WHERE 1=1`
   const params = []
-  if (role === 'super_admin') sql += ' AND b.status IN ("active","reserved","booked")'
-  sql += ' AND (b.stay_type IS NULL OR b.stay_type NOT IN ("Months", "Monthly"))'
+  if (role === 'super_admin' && !forCustomers) sql += ' AND b.status IN ("active","reserved","booked")'
+  if (!forCustomers) sql += ' AND (b.stay_type IS NULL OR b.stay_type NOT IN ("Months", "Monthly"))'
   if (status) { sql += ' AND b.status = ?'; params.push(status) }
   if (checkInDate) { sql += ' AND b.check_in_date = ?'; params.push(checkInDate) }
   if (paymentStatus) { sql += ' AND b.payment_status = ?'; params.push(paymentStatus) }
@@ -263,7 +263,7 @@ const updateBooking = async (id, data) => {
       ],
     )
 
-    if (data.balancePaymentDate && balancePaymentAmount > 0) {
+    if (data.balancePaymentDate && balancePaymentAmount > 0 && data.recordNewBalancePayment) {
       await conn.execute(
         'INSERT INTO booking_payments (id, booking_id, amount, payment_date, payment_type, status) VALUES (?,?,?,?,?,?)',
         [
@@ -287,8 +287,11 @@ const updateBooking = async (id, data) => {
     }
 
     if (data.customerId && (data.name || data.customerName)) {
+      const [custRows] = await conn.execute('SELECT * FROM customers WHERE id = ?', [data.customerId])
+      const cust = custRows[0] || {}
       await conn.execute(
-        'UPDATE customers SET name=?, phone=?, address=?, city=?, state=?, aadhaar=?, pan=? WHERE id=?',
+        `UPDATE customers SET name=?, phone=?, address=?, city=?, state=?, aadhaar=?, pan=?,
+          photo_url=?, aadhaar_doc_url=?, aadhaar_front_url=?, aadhaar_back_url=? WHERE id=?`,
         [
           data.name || data.customerName,
           data.phone,
@@ -297,6 +300,10 @@ const updateBooking = async (id, data) => {
           data.state ?? null,
           data.aadhaar ?? null,
           data.pan ?? null,
+          data.photo !== undefined ? data.photo : cust.photo_url,
+          data.aadhaarDoc !== undefined ? data.aadhaarDoc : cust.aadhaar_doc_url,
+          data.aadhaarFront !== undefined ? data.aadhaarFront : cust.aadhaar_front_url,
+          data.aadhaarBack !== undefined ? data.aadhaarBack : cust.aadhaar_back_url,
           data.customerId,
         ],
       )
