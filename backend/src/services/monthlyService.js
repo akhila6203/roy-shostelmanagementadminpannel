@@ -1,3 +1,4 @@
+
 const { query, getConnection } = require('../config/db')
 const { generateId, getMonthYearLabel } = require('../utils/helpers')
 const { validateCustomerIdentity } = require('../utils/validators')
@@ -64,19 +65,54 @@ const mapPaymentRecord = (row, splits = []) => {
   }
 }
 
-const mapTenant = (row, paymentHistory = [], splitsByPayment = {}) => ({
-  id: row.id,
-  customerId: row.customer_id,
-  customerName: row.customer_name,
-  phone: row.phone || '',
-  roomNumber: row.room_number,
-  bedId: row.bed_id,
-  monthlyRent: Number(row.monthly_rent),
-  dueDay: row.due_day,
-  lastPaidMonth: resolveLastPaidRentMonth(paymentHistory, splitsByPayment),
-  status: row.status,
-  paymentHistory: paymentHistory.map((p) => mapPaymentRecord(p, splitsByPayment[p.id] || [])),
-})
+const sumAdvanceFromSplits = (history, splitsByPayment) => {
+  let total = 0
+  for (const p of history) {
+    for (const s of splitsByPayment[p.id] || []) {
+      const notes = (s.notes || '').toLowerCase()
+      if (notes.includes('advance') || notes.includes('security')) {
+        total += Number(s.amount || 0)
+      }
+    }
+  }
+  return total
+}
+
+const mapTenant = (row, paymentHistory = [], splitsByPayment = {}) => {
+  const advanceFromSplits = sumAdvanceFromSplits(paymentHistory, splitsByPayment)
+  const advancePaid = Number(row.security_deposit ?? 0) || advanceFromSplits
+
+  return {
+    id: row.id,
+    customerId: row.customer_id,
+    customerName: row.customer_name,
+    phone: row.phone || '',
+    roomNumber: row.room_number,
+    bedId: row.bed_id,
+    monthlyRent: Number(row.monthly_rent),
+    dueDay: row.due_day,
+    advancePaid,
+    securityDeposit: advancePaid,
+    lastPaidMonth: resolveLastPaidRentMonth(paymentHistory, splitsByPayment),
+    status: row.status,
+    paymentHistory: paymentHistory.map((p) => mapPaymentRecord(p, splitsByPayment[p.id] || [])),
+    
+    shifts: row.shifts || [],
+  }
+}
+// const mapTenant = (row, paymentHistory = [], splitsByPayment = {}) => ({
+//   id: row.id,
+//   customerId: row.customer_id,
+//   customerName: row.customer_name,
+//   phone: row.phone || '',
+//   roomNumber: row.room_number,
+//   bedId: row.bed_id,
+//   monthlyRent: Number(row.monthly_rent),
+//   dueDay: row.due_day,
+//   lastPaidMonth: resolveLastPaidRentMonth(paymentHistory, splitsByPayment),
+//   status: row.status,
+//   paymentHistory: paymentHistory.map((p) => mapPaymentRecord(p, splitsByPayment[p.id] || [])),
+// })
 
 const loadSplitsForPayments = async (paymentIds) => {
   if (!paymentIds.length) return {}
@@ -98,66 +134,279 @@ const loadTenantHistory = async (tenantId) => {
     'SELECT * FROM monthly_payments WHERE tenant_id = ? ORDER BY due_date DESC',
     [tenantId],
   )
+  // const splitsByPayment = await loadSplitsForPayments(history.map((h) => h.id))
+  // return { history, splitsByPayment }
   const splitsByPayment = await loadSplitsForPayments(history.map((h) => h.id))
-  return { history, splitsByPayment }
+
+const [shifts] = await query(
+  'SELECT * FROM monthly_tenant_shifts WHERE tenant_id = ? ORDER BY shift_date DESC, created_at DESC',
+  [tenantId],
+)
+
+return { history, splitsByPayment, shifts }
 }
 
 const syncTenantStatus = async (tenantId) => {
+  const [tenantRows] = await query(
+  `SELECT *
+   FROM monthly_tenants
+   WHERE customer_id = ?
+   ORDER BY created_at DESC
+   LIMIT 1`,
+  [customerId],
+)
+
+const tenantRow = tenantRows[0]
+
+
+  // const [tenantRows] = await query(
+  //   'SELECT * FROM monthly_tenants WHERE id = ?',
+  //   [tenantId],
+  // )
+  // const tenant = tenantRows[0]
+
+  if (!tenant) return
+
+  const currentStatus = String(tenant.status || '').toLowerCase()
+
+  // Never overwrite final statuses.
+  if (currentStatus === 'checked-out' || currentStatus === 'deleted') {
+    return
+  }
+
   const [history] = await query(
-    'SELECT * FROM monthly_payments WHERE tenant_id = ? ORDER BY due_date DESC',
+    `SELECT *
+     FROM monthly_payments
+     WHERE tenant_id = ?
+     ORDER BY due_date DESC`,
     [tenantId],
   )
-  const [tenantRows] = await query('SELECT * FROM monthly_tenants WHERE id = ?', [tenantId])
-  if (!tenantRows[0]) return
 
-  const hasPartial = history.some((r) => r.status === 'partial')
-  const hasPending = history.some((r) => r.status === 'pending')
+  const hasPartial = history.some(
+    (record) => record.status === 'partial',
+  )
+
+  const hasPending = history.some(
+    (record) => record.status === 'pending',
+  )
 
   let status = 'paid'
-  if (hasPartial) status = 'partial'
-  else if (hasPending) status = 'pending'
 
-  const splitsByPayment = await loadSplitsForPayments(history.map((h) => h.id))
-  const lastPaidMonth = resolveLastPaidRentMonth(history, splitsByPayment)
+  if (hasPartial) {
+    status = 'partial'
+  } else if (hasPending) {
+    status = 'pending'
+  }
+
+  const splitsByPayment = await loadSplitsForPayments(
+    history.map((record) => record.id),
+  )
+
+  const lastPaidMonth = resolveLastPaidRentMonth(
+    history,
+    splitsByPayment,
+  )
 
   await query(
-    'UPDATE monthly_tenants SET status=?, last_paid_month=? WHERE id=?',
+    `UPDATE monthly_tenants
+     SET status = ?, last_paid_month = ?
+     WHERE id = ?
+       AND status NOT IN ('checked-out', 'deleted')`,
     [status, lastPaidMonth, tenantId],
   )
 }
+// const syncTenantStatus = async (tenantId) => {
+//   const [history] = await query(
+//     'SELECT * FROM monthly_payments WHERE tenant_id = ? ORDER BY due_date DESC',
+//     [tenantId],
+//   )
+//   const [tenantRows] = await query('SELECT * FROM monthly_tenants WHERE id = ?', [tenantId])
+//   if (!tenantRows[0]) return
 
+//   const hasPartial = history.some((r) => r.status === 'partial')
+//   const hasPending = history.some((r) => r.status === 'pending')
+
+//   let status = 'paid'
+//   if (hasPartial) status = 'partial'
+//   else if (hasPending) status = 'pending'
+
+//   const splitsByPayment = await loadSplitsForPayments(history.map((h) => h.id))
+//   const lastPaidMonth = resolveLastPaidRentMonth(history, splitsByPayment)
+
+//   await query(
+//     'UPDATE monthly_tenants SET status=?, last_paid_month=? WHERE id=?',
+//     [status, lastPaidMonth, tenantId],
+//   )
+// }
+
+// const listTenants = async ({ status } = {}) => {
+//   // let sql = `SELECT t.*, c.phone FROM monthly_tenants t
+//   let sql = `SELECT t.*, c.phone, c.security_deposit FROM monthly_tenants t
+//     LEFT JOIN customers c ON c.id = t.customer_id WHERE 1=1`
+//   const params = []
+
+//   if (status) {
+//   sql += ' AND t.status = ?'
+//   params.push(status)
+// } else {
+//   sql += ' AND t.status != "checked-out"'
+// }
+//   // if (status) { sql += ' AND t.status = ?'; params.push(status) }
+
+//   sql += ' ORDER BY t.customer_name'
+//   const [rows] = await query(sql, params)
+
+//   return Promise.all(rows.map(async (row) => {
+//     // const { history, splitsByPayment } = await loadTenantHistory(row.id)
+//     // return mapTenant(row, history, splitsByPayment)
+//     const { history, splitsByPayment, shifts } = await loadTenantHistory(row.id)
+// return mapTenant({ ...row, shifts }, history, splitsByPayment)
+//   }))
+// }
+// const listTenants = async ({ status } = {}) => {
+//   let sql = `
+//     SELECT
+//       t.*,
+//       c.phone,
+//       c.security_deposit
+//     FROM monthly_tenants t
+//     LEFT JOIN customers c ON c.id = t.customer_id
+//     WHERE 1 = 1
+//   `
+
+//   const params = []
+
+//   if (status) {
+//     sql += ' AND t.status = ?'
+//     params.push(status)
+//   } else {
+//     sql += `
+//       AND (
+//         t.status IS NULL
+//         OR t.status NOT IN ('checked-out', 'deleted')
+//       )
+//     `
+//   }
+
+//   sql += ' ORDER BY t.created_at DESC'
+
+//   const [rows] = await query(sql, params)
+
+//   return Promise.all(
+//     rows.map(async (row) => {
+//       const {
+//         history,
+//         splitsByPayment,
+//         shifts,
+//       } = await loadTenantHistory(row.id)
+
+//       return mapTenant(
+//         {
+//           ...row,
+//           shifts,
+//         },
+//         history,
+//         splitsByPayment,
+//       )
+//     }),
+//   )
+// }
 const listTenants = async ({ status } = {}) => {
-  let sql = `SELECT t.*, c.phone FROM monthly_tenants t
-    LEFT JOIN customers c ON c.id = t.customer_id WHERE 1=1`
+  let sql = `
+    SELECT
+      t.*,
+      c.phone,
+      c.security_deposit,
+      c.status AS customer_status
+    FROM monthly_tenants t
+    LEFT JOIN customers c
+      ON c.id = t.customer_id
+    WHERE 1 = 1
+      AND (
+        c.status IS NULL
+        OR c.status NOT IN ('checked-out', 'deleted')
+      )
+  `
+
   const params = []
-  if (status) { sql += ' AND t.status = ?'; params.push(status) }
-  sql += ' ORDER BY t.customer_name'
+
+  if (status) {
+    sql += ' AND t.status = ?'
+    params.push(status)
+  } else {
+    sql += `
+      AND (
+        t.status IS NULL
+        OR t.status NOT IN ('checked-out', 'deleted')
+      )
+    `
+  }
+
+  sql += ' ORDER BY t.created_at DESC'
+
   const [rows] = await query(sql, params)
 
-  return Promise.all(rows.map(async (row) => {
-    const { history, splitsByPayment } = await loadTenantHistory(row.id)
-    return mapTenant(row, history, splitsByPayment)
-  }))
+  return Promise.all(
+    rows.map(async (row) => {
+      const {
+        history,
+        splitsByPayment,
+        shifts,
+      } = await loadTenantHistory(row.id)
+
+      return mapTenant(
+        {
+          ...row,
+          shifts,
+        },
+        history,
+        splitsByPayment,
+      )
+    }),
+  )
 }
+
 
 const getTenant = async (tenantId) => {
   const [rows] = await query(
-    `SELECT t.*, c.phone FROM monthly_tenants t
+    // `SELECT t.*, c.phone FROM monthly_tenants t
+
+    `SELECT t.*, c.phone, c.security_deposit FROM monthly_tenants t
      LEFT JOIN customers c ON c.id = t.customer_id WHERE t.id = ?`,
     [tenantId],
   )
   if (!rows[0]) throw Object.assign(new Error('Tenant not found'), { status: 404 })
-  const { history, splitsByPayment } = await loadTenantHistory(tenantId)
-  return mapTenant(rows[0], history, splitsByPayment)
+  // const { history, splitsByPayment } = await loadTenantHistory(tenantId)
+  // return mapTenant(rows[0], history, splitsByPayment)
+  const { history, splitsByPayment, shifts } = await loadTenantHistory(tenantId)
+return mapTenant({ ...rows[0], shifts }, history, splitsByPayment)
 }
 
 const listDues = async ({ status, search } = {}) => {
+  // let sql = `
+  //   SELECT mp.*, t.customer_name, t.monthly_rent AS tenant_rent, c.phone
+  //   FROM monthly_payments mp
+  //   JOIN monthly_tenants t ON t.id = mp.tenant_id
+  //   LEFT JOIN customers c ON c.id = mp.customer_id
+  //   WHERE 1=1`
   let sql = `
-    SELECT mp.*, t.customer_name, t.monthly_rent AS tenant_rent, c.phone
-    FROM monthly_payments mp
-    JOIN monthly_tenants t ON t.id = mp.tenant_id
-    LEFT JOIN customers c ON c.id = mp.customer_id
-    WHERE 1=1`
+  SELECT
+    mp.*,
+    t.customer_name,
+    t.monthly_rent AS tenant_rent,
+    c.phone
+  FROM monthly_payments mp
+  JOIN monthly_tenants t
+    ON t.id = mp.tenant_id
+  LEFT JOIN customers c
+    ON c.id = mp.customer_id
+  WHERE (
+    t.status IS NULL
+    OR t.status NOT IN (
+      'checked-out',
+      'deleted'
+    )
+  )`
   const params = []
 
   if (status) {
@@ -189,8 +438,26 @@ const addSplitPayment = async (tenantId, { month, payments, paymentStatus: force
     await conn.beginTransaction()
 
     const [tenants] = await conn.execute('SELECT * FROM monthly_tenants WHERE id = ? FOR UPDATE', [tenantId])
+    
     const tenant = tenants[0]
     if (!tenant) throw Object.assign(new Error('Tenant not found'), { status: 404 })
+
+    
+    const tenantStatus = String(
+  tenant.status || '',
+).toLowerCase()
+
+if (
+  tenantStatus === 'checked-out'
+  || tenantStatus === 'deleted'
+) {
+  throw Object.assign(
+    new Error('Cannot add payment to a checked-out tenant'),
+    { status: 400 },
+  )
+}
+    // const tenant = tenants[0]
+    // if (!tenant) throw Object.assign(new Error('Tenant not found'), { status: 404 })
 
     const monthLabel = month || getMonthYearLabel()
     const [existingRows] = await conn.execute(
@@ -260,15 +527,51 @@ const addSplitPayment = async (tenantId, { month, payments, paymentStatus: force
     )
 
     if (newStatus === 'paid') {
-      await conn.execute(
-        'UPDATE monthly_tenants SET last_paid_month=?, status="paid" WHERE id=?',
-        [monthLabel, tenantId],
-      )
-    } else if (newStatus === 'partial') {
-      await conn.execute('UPDATE monthly_tenants SET status="partial" WHERE id=?', [tenantId])
-    } else {
-      await conn.execute('UPDATE monthly_tenants SET status="pending" WHERE id=?', [tenantId])
-    }
+  await conn.execute(
+    `UPDATE monthly_tenants
+     SET
+       last_paid_month = ?,
+       status = 'paid'
+     WHERE id = ?
+       AND status NOT IN (
+         'checked-out',
+         'deleted'
+       )`,
+    [monthLabel, tenantId],
+  )
+} else if (newStatus === 'partial') {
+  await conn.execute(
+    `UPDATE monthly_tenants
+     SET status = 'partial'
+     WHERE id = ?
+       AND status NOT IN (
+         'checked-out',
+         'deleted'
+       )`,
+    [tenantId],
+  )
+} else {
+  await conn.execute(
+    `UPDATE monthly_tenants
+     SET status = 'pending'
+     WHERE id = ?
+       AND status NOT IN (
+         'checked-out',
+         'deleted'
+       )`,
+    [tenantId],
+  )
+}
+    // if (newStatus === 'paid') {
+    //   await conn.execute(
+    //     'UPDATE monthly_tenants SET last_paid_month=?, status="paid" WHERE id=?',
+    //     [monthLabel, tenantId],
+    //   )
+    // } else if (newStatus === 'partial') {
+    //   await conn.execute('UPDATE monthly_tenants SET status="partial" WHERE id=?', [tenantId])
+    // } else {
+    //   await conn.execute('UPDATE monthly_tenants SET status="pending" WHERE id=?', [tenantId])
+    // }
 
     await conn.commit()
     return getTenant(tenantId)
@@ -304,9 +607,20 @@ const getCollectionSummary = async ({ month, year } = {}) => {
   const monthLabel = new Date(targetYear, targetMonth - 1, 1)
     .toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 
+  // const [rentRows] = await query(
+  //   'SELECT COUNT(*) AS tenants, COALESCE(SUM(monthly_rent), 0) AS expected FROM monthly_tenants',
+  // )
   const [rentRows] = await query(
-    'SELECT COUNT(*) AS tenants, COALESCE(SUM(monthly_rent), 0) AS expected FROM monthly_tenants',
-  )
+  `SELECT
+     COUNT(*) AS tenants,
+     COALESCE(SUM(monthly_rent), 0) AS expected
+   FROM monthly_tenants
+   WHERE status IS NULL
+      OR status NOT IN (
+        'checked-out',
+        'deleted'
+      )`,
+)
   const [monthRows] = await query(
     `SELECT
        COALESCE(SUM(monthly_rent), 0) AS expectedRent,
@@ -434,26 +748,109 @@ const createTenant = async (data) => {
   }
 }
 
+
 const deleteTenant = async (tenantId) => {
   const conn = await getConnection()
+
   try {
     await conn.beginTransaction()
-    const [tenants] = await conn.execute('SELECT * FROM monthly_tenants WHERE id = ?', [tenantId])
-    const tenant = tenants[0]
-    if (!tenant) throw Object.assign(new Error('Tenant not found'), { status: 404 })
 
-    if (tenant.bed_id) {
-      await conn.execute('UPDATE beds SET status="vacant", customer_id=NULL WHERE id=?', [tenant.bed_id])
-    }
-    if (tenant.customer_id) {
-      await conn.execute(
-        'UPDATE customers SET status="checked-out", check_out_date=?, check_out_datetime=NOW() WHERE id=?',
-        [new Date().toISOString().split('T')[0], tenant.customer_id],
+    const [tenants] = await conn.execute(
+      `SELECT *
+       FROM monthly_tenants
+       WHERE id = ?
+       FOR UPDATE`,
+      [tenantId],
+    )
+
+    const tenant = tenants[0]
+
+    if (!tenant) {
+      throw Object.assign(
+        new Error('Tenant not found'),
+        { status: 404 },
       )
     }
-    await conn.execute('DELETE FROM monthly_tenants WHERE id = ?', [tenantId])
+
+    const currentStatus = String(
+      tenant.status || '',
+    ).toLowerCase()
+
+    if (currentStatus === 'checked-out') {
+      await conn.commit()
+
+      return {
+        id: tenantId,
+        customerId: tenant.customer_id,
+        status: 'checked-out',
+        checkedOut: true,
+      }
+    }
+
+    if (currentStatus === 'deleted') {
+      await conn.commit()
+
+      return {
+        id: tenantId,
+        customerId: tenant.customer_id,
+        status: 'deleted',
+        checkedOut: true,
+      }
+    }
+
+    if (tenant.bed_id) {
+      await conn.execute(
+        `UPDATE beds
+         SET
+           status = 'vacant',
+           customer_id = NULL
+         WHERE id = ?`,
+        [tenant.bed_id],
+      )
+    }
+
+    const checkoutDate =
+      new Date().toISOString().split('T')[0]
+
+    if (tenant.customer_id) {
+      await conn.execute(
+        `UPDATE customers
+         SET
+           status = 'checked-out',
+           check_out_date = ?,
+           check_out_datetime = NOW(),
+           room_id = NULL,
+           bed_id = NULL
+         WHERE id = ?`,
+        [
+          checkoutDate,
+          tenant.customer_id,
+        ],
+      )
+    }
+
+    await conn.execute(
+      `UPDATE monthly_tenants
+       SET status = 'checked-out'
+       WHERE id = ?`,
+      [tenantId],
+    )
+
+    /*
+     * IMPORTANT:
+     * Never delete monthly_tenants,
+     * monthly_payments or monthly_payment_splits.
+     * Income history depends on these records.
+     */
+
     await conn.commit()
-    return true
+
+    return {
+      id: tenantId,
+      customerId: tenant.customer_id,
+      status: 'checked-out',
+      checkedOut: true,
+    }
   } catch (err) {
     await conn.rollback()
     throw err
@@ -461,6 +858,65 @@ const deleteTenant = async (tenantId) => {
     conn.release()
   }
 }
+// const deleteTenant = async (tenantId) => {
+//   const conn = await getConnection()
+//   try {
+//     await conn.beginTransaction()
+//     const [tenants] = await conn.execute(
+//   `SELECT *
+//    FROM monthly_tenants
+//    WHERE id = ?
+//    FOR UPDATE`,
+//   [tenantId],
+// )
+//     // const [tenants] = await conn.execute('SELECT * FROM monthly_tenants WHERE id = ?', [tenantId])
+//     const tenant = tenants[0]
+//     // if (!tenant) throw Object.assign(new Error('Tenant not found'), { status: 404 })
+// if (!tenant) {
+//   throw Object.assign(
+//     new Error('Tenant not found'),
+//     { status: 404 },
+//   )
+// }
+// const tenantStatus = String(
+//   tenant.status || '',
+// ).toLowerCase()
+
+// if (
+//   tenantStatus === 'checked-out'
+//   || tenantStatus === 'deleted'
+// ) {
+//   throw Object.assign(
+//     new Error(
+//       'Cannot add payment to a checked-out tenant',
+//     ),
+//     { status: 400 },
+//   )
+// }
+//     if (tenant.bed_id) {
+//       await conn.execute('UPDATE beds SET status="vacant", customer_id=NULL WHERE id=?', [tenant.bed_id])
+//     }
+//     if (tenant.customer_id) {
+//       await conn.execute(
+//         'UPDATE customers SET status="checked-out", check_out_date=?, check_out_datetime=NOW() WHERE id=?',
+//         [new Date().toISOString().split('T')[0], tenant.customer_id],
+//       )
+      
+//     }
+//     await conn.execute(
+//   'UPDATE monthly_tenants SET status="checked-out" WHERE id=?',
+//   [tenantId],
+// )
+//     // await conn.execute('DELETE FROM monthly_tenants WHERE id = ?', [tenantId])
+//     await conn.commit()
+//     return true
+//   } catch (err) {
+//     await conn.rollback()
+//     throw err
+//   } finally {
+//     conn.release()
+//   }
+// }
 
 const listPending = async () => {
   await refreshPendingStatuses()
@@ -494,6 +950,44 @@ const updateTenant = async (id, data) => {
         throw Object.assign(new Error('Selected bed is not available'), { status: 400 })
       }
 
+      const [oldBeds] = await conn.execute('SELECT * FROM beds WHERE id = ? FOR UPDATE', [existing.bed_id])
+const oldBed = oldBeds[0] || {}
+
+await conn.execute(
+  `INSERT INTO monthly_tenant_shifts
+   (id, tenant_id, old_room_number, old_bed_number, old_floor_number,
+    new_room_number, new_bed_number, new_floor_number, shift_date)
+   VALUES (?,?,?,?,?,?,?,?,?)`,
+  [
+    generateId('mshift'),
+    id,
+    oldBed.room_number ?? existing.room_number ?? null,
+    oldBed.bed_number ?? null,
+    oldBed.floor_number ?? null,
+    newBed.room_number ?? null,
+    newBed.bed_number ?? null,
+    newBed.floor_number ?? null,
+    data.shiftDate || new Date().toISOString().split('T')[0],
+  ],
+)
+//       await conn.execute(
+//   `INSERT INTO monthly_tenant_shifts
+//    (id, tenant_id, old_room_number, old_bed_number, old_floor_number,
+//     new_room_number, new_bed_number, new_floor_number, shift_date)
+//    VALUES (?,?,?,?,?,?,?,?,?)`,
+//   [
+//     generateId('mshift'),
+//     id,
+//     existing.room_number,
+//     existing.bed_number,
+//     existing.floor_number,
+//     newBed.room_number,
+//     newBed.bed_number,
+//     newBed.floor_number,
+//     data.shiftDate || new Date().toISOString().split('T')[0],
+//   ],
+// )
+
       await conn.execute('UPDATE beds SET status="vacant", customer_id=NULL WHERE id=?', [existing.bed_id])
       await conn.execute('UPDATE beds SET status="occupied", customer_id=? WHERE id=?', [existing.customer_id, newBed.id])
 
@@ -511,33 +1005,79 @@ const updateTenant = async (id, data) => {
       const cust = custRows[0] || {}
 
       await conn.execute(
-        `UPDATE customers SET name=?, phone=?, address=?, city=?, state=?, aadhaar=?, pan=?,
-          photo_url=?, aadhaar_doc_url=?, aadhaar_front_url=?, aadhaar_back_url=?,
-          pan_doc_url=?, driving_license_url=?, notes=?, monthly_rent=?, due_day=?, security_deposit=?,
-          check_out_datetime=?
-         WHERE id=?`,
-        [
-          nullish(data.name) || nullish(data.customerName) || existing.customer_name,
-          nullish(data.phone),
-          nullish(data.address),
-          nullish(data.city),
-          nullish(data.state),
-          nullish(data.aadhaar),
-          nullish(data.pan),
-          data.photo !== undefined ? data.photo : cust.photo_url,
-          data.aadhaarDoc !== undefined ? data.aadhaarDoc : cust.aadhaar_doc_url,
-          data.aadhaarFront !== undefined ? data.aadhaarFront : cust.aadhaar_front_url,
-          data.aadhaarBack !== undefined ? data.aadhaarBack : cust.aadhaar_back_url,
-          data.panDoc !== undefined ? data.panDoc : cust.pan_doc_url,
-          data.drivingLicense !== undefined ? data.drivingLicense : cust.driving_license_url,
-          data.notes !== undefined ? data.notes : cust.notes,
-          data.monthlyRent ?? existing.monthly_rent,
-          data.dueDay ?? existing.due_day,
-          data.advancePaid != null ? Number(data.advancePaid) : cust.security_deposit,
-          data.checkOutDateTime !== undefined ? data.checkOutDateTime : cust.check_out_datetime,
-          existing.customer_id,
-        ],
-      )
+  `UPDATE customers SET
+    name = ?,
+    phone = ?,
+    address = ?,
+    city = ?,
+    state = ?,
+    aadhaar = ?,
+    pan = ?,
+    photo_url = ?,
+    aadhaar_doc_url = ?,
+    aadhaar_front_url = ?,
+    aadhaar_back_url = ?,
+    pan_doc_url = ?,
+    driving_license_url = ?,
+    notes = ?,
+    monthly_rent = ?,
+    due_day = ?,
+    security_deposit = ?
+   WHERE id = ?`,
+  [
+    nullish(data.name)
+      || nullish(data.customerName)
+      || existing.customer_name,
+
+    nullish(data.phone),
+    nullish(data.address),
+    nullish(data.city),
+    nullish(data.state),
+    nullish(data.aadhaar),
+    nullish(data.pan),
+
+    data.photo !== undefined
+      ? data.photo
+      : cust.photo_url,
+
+    data.aadhaarDoc !== undefined
+      ? data.aadhaarDoc
+      : cust.aadhaar_doc_url,
+
+    data.aadhaarFront !== undefined
+      ? data.aadhaarFront
+      : cust.aadhaar_front_url,
+
+    data.aadhaarBack !== undefined
+      ? data.aadhaarBack
+      : cust.aadhaar_back_url,
+
+    data.panDoc !== undefined
+      ? data.panDoc
+      : cust.pan_doc_url,
+
+    data.drivingLicense !== undefined
+      ? data.drivingLicense
+      : cust.driving_license_url,
+
+    data.notes !== undefined
+      ? data.notes
+      : cust.notes,
+
+    data.monthlyRent
+      ?? existing.monthly_rent,
+
+    data.dueDay
+      ?? existing.due_day,
+
+    data.advancePaid != null
+      ? Number(data.advancePaid)
+      : cust.security_deposit,
+
+    existing.customer_id,
+  ],
+)
+     
     }
 
     await conn.execute(
@@ -552,21 +1092,78 @@ const updateTenant = async (id, data) => {
       ],
     )
 
-    const checkoutDt = data.checkOutDateTime && data.checkOutDateTime !== '' ? data.checkOutDateTime : null
-    const isTenantCheckout = Boolean(checkoutDt)
-    if (isTenantCheckout) {
-      if (existing.bed_id) {
-        await conn.execute('UPDATE beds SET status="vacant", customer_id=NULL WHERE id=?', [existing.bed_id])
-      }
-      const checkoutDate = (checkoutDt || '').split('T')[0] || new Date().toISOString().split('T')[0]
-      await conn.execute(
-        'UPDATE customers SET status="checked-out", check_out_date=?, check_out_datetime=? WHERE id=?',
-        [checkoutDate, checkoutDt, existing.customer_id],
-      )
-      await conn.execute('DELETE FROM monthly_tenants WHERE id = ?', [id])
-      await conn.commit()
-      return { id, checkedOut: true }
-    }
+    
+    const checkoutDt =
+  data.checkOutDateTime
+  && data.checkOutDateTime !== ''
+    ? data.checkOutDateTime
+    : null
+
+const isTenantCheckout = Boolean(checkoutDt)
+
+if (isTenantCheckout) {
+  /*
+   * bedId may have changed during a room shift,
+   * so use the latest calculated bedId.
+   */
+  const currentBedId =
+    bedId
+    || existing.bed_id
+
+  if (currentBedId) {
+    await conn.execute(
+      `UPDATE beds
+       SET
+         status = 'vacant',
+         customer_id = NULL
+       WHERE id = ?`,
+      [currentBedId],
+    )
+  }
+
+  const checkoutDate =
+    String(checkoutDt).split(/[T ]/)[0]
+    || new Date().toISOString().split('T')[0]
+
+  if (existing.customer_id) {
+    await conn.execute(
+      `UPDATE customers
+       SET
+         status = 'checked-out',
+         check_out_date = ?,
+         check_out_datetime = ?,
+         room_id = NULL,
+         bed_id = NULL
+       WHERE id = ?`,
+      [
+        checkoutDate,
+        checkoutDt,
+        existing.customer_id,
+      ],
+    )
+  }
+
+  await conn.execute(
+    `UPDATE monthly_tenants
+     SET status = 'checked-out'
+     WHERE id = ?`,
+    [id],
+  )
+
+  /*
+   * Do not delete monthly tenant,
+   * monthly payments, or split payments.
+   */
+
+  await conn.commit()
+
+  return {
+    id,
+    customerId: existing.customer_id,
+    status: 'checked-out',
+    checkedOut: true,
+  }
+}
 
     await conn.commit()
     return getTenant(id)
@@ -591,63 +1188,150 @@ const refreshPendingStatuses = async () => {
   `)
 }
 
-const sumAdvanceFromSplits = (history, splitsByPayment) => {
-  let total = 0
-  for (const p of history) {
-    for (const s of splitsByPayment[p.id] || []) {
-      const notes = (s.notes || '').toLowerCase()
-      if (notes.includes('advance') || notes.includes('security')) {
-        total += Number(s.amount || 0)
-      }
-    }
-  }
-  return total
-}
+// const sumAdvanceFromSplits = (history, splitsByPayment) => {
+//   let total = 0
+//   for (const p of history) {
+//     for (const s of splitsByPayment[p.id] || []) {
+//       const notes = (s.notes || '').toLowerCase()
+//       if (notes.includes('advance') || notes.includes('security')) {
+//         total += Number(s.amount || 0)
+//       }
+//     }
+//   }
+//   return total
+// }
 
 const getCustomerMonthlyDetails = async (customerId) => {
-  const [customers] = await query('SELECT * FROM customers WHERE id = ?', [customerId])
+  const [customers] = await query(
+    'SELECT * FROM customers WHERE id = ?',
+    [customerId],
+  )
+
   const customer = customers[0]
+
   if (!customer) {
-    throw Object.assign(new Error('Customer not found'), { status: 404 })
+    throw Object.assign(
+      new Error('Customer not found'),
+      { status: 404 },
+    )
   }
 
-  const stayType = (customer.stay_type || '').toLowerCase()
+  const stayType = String(
+    customer.stay_type || '',
+  ).toLowerCase()
+
   const [history] = await query(
-    'SELECT * FROM monthly_payments WHERE customer_id = ? ORDER BY due_date DESC',
+    `SELECT *
+     FROM monthly_payments
+     WHERE customer_id = ?
+     ORDER BY due_date DESC`,
     [customerId],
   )
+
   const [tenantRows] = await query(
-    'SELECT * FROM monthly_tenants WHERE customer_id = ? LIMIT 1',
+    `SELECT *
+     FROM monthly_tenants
+     WHERE customer_id = ?
+     ORDER BY created_at DESC
+     LIMIT 1`,
     [customerId],
   )
+
   const tenantRow = tenantRows[0]
 
-  if (!tenantRow && !history.length && !['monthly', 'months'].includes(stayType)) {
+  if (
+    !tenantRow
+    && !history.length
+    && !['monthly', 'months'].includes(stayType)
+  ) {
     return null
   }
 
-  const splitsByPayment = await loadSplitsForPayments(history.map((h) => h.id))
-  const paymentHistory = history.map((p) => mapPaymentRecord(p, splitsByPayment[p.id] || []))
-  const advanceFromSplits = sumAdvanceFromSplits(history, splitsByPayment)
+  const splitsByPayment =
+    await loadSplitsForPayments(
+      history.map((item) => item.id),
+    )
+
+  const paymentHistory = history.map(
+    (payment) =>
+      mapPaymentRecord(
+        payment,
+        splitsByPayment[payment.id] || [],
+      ),
+  )
+
+  const advanceFromSplits =
+    sumAdvanceFromSplits(
+      history,
+      splitsByPayment,
+    )
+
+  let shifts = []
+
+  if (tenantRow?.id) {
+    const [shiftRows] = await query(
+      `SELECT *
+       FROM monthly_tenant_shifts
+       WHERE tenant_id = ?
+       ORDER BY shift_date DESC, created_at DESC`,
+      [tenantRow.id],
+    )
+
+    shifts = shiftRows
+  }
 
   return {
     id: tenantRow?.id || null,
     customerId,
     customerName: customer.name,
     phone: customer.phone || '',
-    roomNumber: customer.room_number || tenantRow?.room_number || '',
-    monthlyRent: Number(tenantRow?.monthly_rent ?? customer.monthly_rent ?? 0),
-    dueDay: tenantRow?.due_day ?? customer.due_day ?? 1,
-    securityDeposit: Number(customer.security_deposit ?? 0) || advanceFromSplits,
-    advancePaid: Number(customer.security_deposit ?? 0) || advanceFromSplits,
-    lastPaidMonth: resolveLastPaidRentMonth(history, splitsByPayment),
+
+    roomNumber:
+      customer.room_number
+      || tenantRow?.room_number
+      || '',
+
+    monthlyRent: Number(
+      tenantRow?.monthly_rent
+      ?? customer.monthly_rent
+      ?? 0,
+    ),
+
+    dueDay:
+      tenantRow?.due_day
+      ?? customer.due_day
+      ?? 1,
+
+    securityDeposit:
+      Number(customer.security_deposit ?? 0)
+      || advanceFromSplits,
+
+    advancePaid:
+      Number(customer.security_deposit ?? 0)
+      || advanceFromSplits,
+
+    lastPaidMonth:
+      resolveLastPaidRentMonth(
+        history,
+        splitsByPayment,
+      ),
+
     status: tenantRow?.status || null,
     paymentHistory,
-    checkInDateTime: customer.check_in_datetime,
-    checkOutDateTime: customer.check_out_datetime,
+
+    // Important for customer view after checkout
+    shifts,
+
+    checkInDateTime:
+      customer.check_in_datetime,
+
+    checkOutDateTime:
+      customer.check_out_datetime,
+
     stayType: 'Monthly',
   }
 }
+
 
 module.exports = {
   mapSplit,
@@ -672,3 +1356,6 @@ module.exports = {
   mapTenant,
   mapPaymentRecord,
 }
+
+
+

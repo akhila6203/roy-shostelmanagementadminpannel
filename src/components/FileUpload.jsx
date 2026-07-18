@@ -2,6 +2,7 @@ import { useRef, useState, useCallback, useEffect } from 'react'
 // import { Box, Typography, Button, IconButton, Dialog } from '@mui/material'
 import { Box, Typography, Button, IconButton } from '@mui/material'
 import { Camera, Upload, X, FileText } from 'lucide-react'
+import { getImageSrc } from '../utils/helpers'
 
 const ACCEPTED = '.jpg,.jpeg,.png,.pdf'
 const IMAGE_ACCEPT = 'image/*'
@@ -32,7 +33,8 @@ const FileUpload = ({
 
   const imageOnly = accept === IMAGE_ACCEPT || !accept.includes('pdf')
 
-  const previewSrc = value?.preview || value?.existingUrl
+  const previewSrc = value?.preview || getImageSrc(value?.existingUrl)
+  // const previewSrc = value?.preview || value?.existingUrl
   const isPdf = value?.type === 'application/pdf' || value?.name?.toLowerCase().endsWith('.pdf')
   const hasSelection = Boolean(previewSrc || value?.file)
 

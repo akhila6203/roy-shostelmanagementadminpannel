@@ -267,3 +267,17 @@ CREATE TABLE IF NOT EXISTS monthly_payment_splits (
   FOREIGN KEY (monthly_payment_id) REFERENCES monthly_payments(id) ON DELETE CASCADE,
   INDEX idx_splits_payment (monthly_payment_id)
 );
+
+
+CREATE TABLE IF NOT EXISTS monthly_tenant_shifts (
+  id VARCHAR(50) PRIMARY KEY,
+  tenant_id VARCHAR(50) NOT NULL,
+  old_room_number VARCHAR(50),
+  old_bed_number VARCHAR(50),
+  old_floor_number VARCHAR(50),
+  new_room_number VARCHAR(50),
+  new_bed_number VARCHAR(50),
+  new_floor_number VARCHAR(50),
+  shift_date DATE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);

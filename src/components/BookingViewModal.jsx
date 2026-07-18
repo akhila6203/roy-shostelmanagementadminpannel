@@ -99,6 +99,11 @@ const BookingViewModal = ({ open, onClose, booking, customer }) => {
             <Detail label="Total Amount"   value={formatCurrency(booking.totalAmount)} />
             <Detail label="Advance Paid"   value={formatCurrency(booking.advancePaid)} />
             <Detail label="Balance"        value={formatCurrency(booking.balanceAmount)} />
+
+            <Detail label="Advance Date" value={booking.advancePaymentDate ? formatDate(booking.advancePaymentDate) : '—'} />
+            <Detail label="Balance Payment Type" value={booking.balancePaymentType || '—'} />
+            <Detail label="Balance Date" value={booking.balancePaymentDate ? formatDate(booking.balancePaymentDate) : '—'} />
+            
             <Detail label="Payment Type"   value={booking.paymentType || '—'} />
             <Grid size={{ xs: 12, sm: 6, md: 4 }}>
               <Typography variant="caption" color="text.secondary">Payment Status</Typography>

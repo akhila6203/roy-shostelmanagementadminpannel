@@ -112,14 +112,54 @@ const checkoutCustomer = async (customerId) => {
       throw Object.assign(new Error('Customer record has been removed'), { status: 400 })
     }
 
-    const [bookings] = await conn.execute(
-      'SELECT * FROM bookings WHERE customer_id = ? AND status IN ("active","booked","reserved") ORDER BY created_at DESC LIMIT 1',
-      [customerId],
-    )
-    const booking = bookings[0]
-    if (booking && Number(booking.balance_amount) > 0) {
-      throw Object.assign(new Error('Cannot checkout with pending balance'), { status: 400 })
-    }
+    // const [bookings] = await conn.execute(
+    //   'SELECT * FROM bookings WHERE customer_id = ? AND status IN ("active","booked","reserved") ORDER BY created_at DESC LIMIT 1',
+    //   [customerId],
+    // )
+//     const [tenants] = await conn.execute(
+//   'SELECT * FROM monthly_tenants WHERE customer_id = ? LIMIT 1',
+//   [customerId],
+// )
+// const tenant = tenants[0]
+const [tenants] = await conn.execute(
+  'SELECT * FROM monthly_tenants WHERE customer_id = ? LIMIT 1',
+  [customerId],
+)
+const tenant = tenants[0]
+
+const [bookings] = await conn.execute(
+  'SELECT * FROM bookings WHERE customer_id = ? AND status IN ("active","booked","reserved") ORDER BY created_at DESC LIMIT 1',
+  [customerId],
+)
+const booking = bookings[0]
+    // const booking = bookings[0]
+    // if (booking && Number(booking.balance_amount) > 0) {
+    //   throw Object.assign(new Error('Cannot checkout with pending balance'), { status: 400 })
+    // }
+
+
+    // if (booking) {
+    if (booking && !tenant) {
+  const [payments] = await conn.execute(
+    'SELECT COALESCE(SUM(amount), 0) AS total_paid FROM booking_payments WHERE booking_id = ? AND status = "completed"',
+    [booking.id],
+  )
+
+  let totalPaid = Number(payments[0]?.total_paid || 0)
+
+  // if (
+  //   booking.extended_status === 'completed' &&
+  //   Number(booking.extended_amount || 0) > 0
+  // ) {
+  //   totalPaid += Number(booking.extended_amount || 0)
+  // }
+
+  const pendingBalance = Math.max(0, Number(booking.total_amount || 0) - totalPaid)
+
+  if (pendingBalance > 0) {
+    throw Object.assign(new Error('Cannot checkout with pending balance'), { status: 400 })
+  }
+}
 
     const today = new Date().toISOString().split('T')[0]
 
@@ -135,17 +175,43 @@ const checkoutCustomer = async (customerId) => {
       )
     }
 
-    const [tenants] = await conn.execute(
-      'SELECT * FROM monthly_tenants WHERE customer_id = ? LIMIT 1',
-      [customerId],
-    )
-    const tenant = tenants[0]
+    // const [tenants] = await conn.execute(
+    //   'SELECT * FROM monthly_tenants WHERE customer_id = ? LIMIT 1',
+    //   [customerId],
+    // )
+    // const tenant = tenants[0]
     if (tenant) {
       await conn.execute(
         'UPDATE customers SET check_out_datetime=COALESCE(check_out_datetime, NOW()) WHERE id=?',
         [customerId],
       )
-      await conn.execute('DELETE FROM monthly_tenants WHERE id = ?', [tenant.id])
+      
+
+      const [monthlyBalanceRows] = await conn.execute(
+  `SELECT COALESCE(SUM(GREATEST(monthly_rent - COALESCE(amount_paid, 0), 0)), 0) AS pending_balance
+   FROM monthly_payments
+   WHERE tenant_id = ?`,
+  [tenant.id],
+)
+
+if (Number(monthlyBalanceRows[0]?.pending_balance || 0) > 0) {
+  throw Object.assign(new Error('Cannot checkout with pending balance'), { status: 400 })
+}
+//       const [monthlyBalanceRows] = await conn.execute(
+//   `SELECT COALESCE(SUM(GREATEST(monthly_rent - COALESCE(amount_paid, 0), 0)), 0) AS pending_balance
+//    FROM monthly_payments
+//   //  WHERE tenant_id = ? AND status IN ('pending', 'partial')`,
+//   [tenant.id],
+// )
+
+// if (Number(monthlyBalanceRows[0]?.pending_balance || 0) > 0) {
+//   throw Object.assign(new Error('Cannot checkout with pending balance'), { status: 400 })
+// }
+      await conn.execute(
+  'UPDATE monthly_tenants SET status="checked-out" WHERE id=?',
+  [tenant.id],
+)
+      // await conn.execute('DELETE FROM monthly_tenants WHERE id = ?', [tenant.id])
     }
 
     if (customer.bed_id) {

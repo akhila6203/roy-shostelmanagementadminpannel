@@ -4,8 +4,12 @@ const list = asyncHandler(async (req, res) => {
   success(res, await monthlyService.listTenants(req.query))
 })
 
+// const listPending = asyncHandler(async (_req, res) => {
+//   await monthlyService.refreshPendingStatuses()
+//   success(res, await monthlyService.listPending())
+// })
+
 const listPending = asyncHandler(async (_req, res) => {
-  await monthlyService.refreshPendingStatuses()
   success(res, await monthlyService.listPending())
 })
 
@@ -46,10 +50,15 @@ const update = asyncHandler(async (req, res) => {
   success(res, await monthlyService.updateTenant(req.params.id, req.body))
 })
 
+// const remove = asyncHandler(async (req, res) => {
+//   await monthlyService.deleteTenant(req.params.id)
+//   success(res, { deleted: true })
+// })
 const remove = asyncHandler(async (req, res) => {
-  await monthlyService.deleteTenant(req.params.id)
-  success(res, { deleted: true })
+  const result = await monthlyService.deleteTenant(req.params.id)
+  success(res, result)
 })
+
 
 const collectionSummary = asyncHandler(async (req, res) => {
   success(res, await monthlyService.getCollectionSummary(req.query))

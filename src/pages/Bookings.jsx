@@ -88,11 +88,74 @@ const BookingsContent = () => {
         const status = b.paymentStatus || getPaymentStatus(b.balanceAmount)
         const bookingDate = (b.checkInDateTime || b.checkInDate || '').split('T')[0]
         const payments = b.payments || []
-        const completedPayments = payments.filter((p) => p.status === 'completed')
-        const advancePayment = completedPayments[0]
-        const balancePayment = completedPayments.length > 1
-          ? completedPayments[completedPayments.length - 1]
-          : null
+
+
+        const getPaymentDate = (p) =>
+  (p?.date || p?.paymentDate || p?.payment_date || '').split(/[T ]/)[0]
+
+const getPaymentMode = (p) =>
+  p?.type || p?.paymentType || p?.payment_type || p?.paymentMode || p?.payment_mode || ''
+
+const completedPayments = payments.filter((p) => p.status === 'completed')
+
+const advanceAmount = Number(b.advancePaid || 0)
+const expectedBalanceAmount = Math.max(0, Number(b.totalAmount || 0) - advanceAmount)
+
+const advancePayment =
+  completedPayments.find((p) => Number(p.amount || 0) === advanceAmount) ||
+  completedPayments[0] ||
+  null
+
+const balancePayment =
+  completedPayments.find((p) => p.id !== advancePayment?.id && Number(p.amount || 0) === expectedBalanceAmount) ||
+  completedPayments.find((p) => p.id !== advancePayment?.id) ||
+  null
+
+const rowBalanceDate = getPaymentDate(balancePayment)
+//         const getPayText = (p) =>
+//   `${p.notes || ''} ${p.paymentType || ''} ${p.payment_type || ''} ${p.type || ''} ${p.paymentLabel || ''}`.toLowerCase()
+
+// const isAdvancePayment = (p) => getPayText(p).includes('advance')
+
+// const isBalancePayment = (p) => getPayText(p).includes('balance')
+
+// const getPaymentDate = (p) =>
+//   (p?.date || p?.paymentDate || p?.payment_date || '').split(/[T ]/)[0]
+
+// const getPaymentMode = (p) =>
+//   p?.type || p?.paymentType || p?.payment_type || p?.paymentMode || p?.payment_mode || ''
+
+// const completedPayments = payments.filter((p) => p.status === 'completed')
+
+// const advancePayment = completedPayments.find(isAdvancePayment) || completedPayments[0] || null
+
+// const balancePayment =
+//   completedPayments.find(isBalancePayment) ||
+//   completedPayments.find((p) => p.id !== advancePayment?.id && !isAdvancePayment(p)) ||
+//   null
+
+//   const rowBalanceDate =
+//   payments.find((p) => p.id !== advancePayment?.id)
+//     ?.date?.split(/[T ]/)[0]
+  // const rowBalanceDate =
+  // payments.find((p) => p.status === 'completed' && p.id !== advancePayment?.id)
+  //   ?.date?.split(/[T ]/)[0]
+//         const isAdvancePayment = (p) =>
+//   (p.notes || '').toLowerCase().includes('advance') ||
+//   (p.paymentType || p.payment_type || p.type || '').toLowerCase().includes('advance')
+
+// const isBalancePayment = (p) =>
+//   (p.notes || '').toLowerCase().includes('balance') ||
+//   (p.paymentType || p.payment_type || p.type || '').toLowerCase().includes('balance')
+
+// const completedPayments = payments.filter((p) => p.status === 'completed')
+// const advancePayment = completedPayments.find(isAdvancePayment) || completedPayments[0]
+// const balancePayment = completedPayments.find(isBalancePayment) || null
+        // const completedPayments = payments.filter((p) => p.status === 'completed')
+        // const advancePayment = completedPayments[0]
+        // const balancePayment = completedPayments.length > 1
+        //   ? completedPayments[completedPayments.length - 1]
+        //   : null
         const advanceStatus = (b.advancePaid ?? 0) > 0 ? 'completed' : 'pending'
         const balanceStatus = status === 'completed' ? 'completed' : 'pending'
         return {
@@ -117,14 +180,32 @@ aadhaarBack: customer?.aadhaarBack || customer?.aadhaar_back_url || b.aadhaarBac
           stayDuration: formatStayDuration(b.duration, b.stayType, b.durationLabel),
           totalAmount: b.totalAmount,
           advancePaid: b.advancePaid ?? 0,
-          advancePaymentType: advancePayment?.type || b.paymentType || 'Cash',
-          advancePaymentDate: advancePayment?.date?.split('T')[0] || bookingDate,
+          advancePaymentType: getPaymentMode(advancePayment) || b.advancePaymentType || b.advance_payment_type || b.paymentType || 'Cash',
+advancePaymentDate: getPaymentDate(advancePayment) || b.advancePaymentDate || b.advance_payment_date || bookingDate,
+          // advancePaymentType: advancePayment?.type || advancePayment?.paymentType || advancePayment?.payment_type || b.advancePaymentType || b.advance_payment_type || 'Cash',
+          // advancePaymentType: advancePayment?.type || b.paymentType || 'Cash',
+          // advancePaymentDate: advancePayment?.date?.split('T')[0] || bookingDate,
           advancePaymentStatus: advanceStatus,
           paymentType: b.paymentType || '—',
           paymentStatus: status,
           balanceAmount: b.balanceAmount ?? 0,
-          balancePaymentType: balancePayment?.type || b.paymentType || 'Cash',
-          balancePaymentDate: balancePayment?.date?.split('T')[0] || (balanceStatus === 'completed' ? bookingDate : ''),
+          balancePaymentType: getPaymentMode(balancePayment) || b.balancePaymentType || b.balance_payment_type || 'Cash',
+          balancePaymentDate:
+  getPaymentDate(balancePayment) ||
+  b.balancePaymentDate ||
+  b.balance_payment_date ||
+  b.balancePaymentDateTime ||
+  b.balance_payment_date_time ||
+  b.balanceDate ||
+  b.balance_date ||
+  rowBalanceDate ||
+  '',
+          // balancePaymentDate: getPaymentDate(balancePayment) || b.balancePaymentDate || b.balance_payment_date || rowBalanceDate || '',
+// balancePaymentDate: getPaymentDate(balancePayment) || b.balancePaymentDate || b.balance_payment_date || '',
+          // balancePaymentType: balancePayment?.type || balancePayment?.paymentType || balancePayment?.payment_type || b.balancePaymentType || b.balance_payment_type || 'Cash',
+          // balancePaymentType: balancePayment?.type || b.paymentType || 'Cash',
+          // balancePaymentDate: balancePayment?.date?.split(/[T ]/)[0] || '',
+          // balancePaymentDate: balancePayment?.date?.split('T')[0] || (balanceStatus === 'completed' ? bookingDate : ''),
           balancePaymentStatus: balanceStatus,
           // booking: b,
           // customer,
@@ -273,8 +354,13 @@ customer: customer ? {
       extendedAmount: String(b.extendedAmount ?? 0),
       extendedStatus: b.extendedStatus || 'pending',
       extendedPaymentType: b.extendedPaymentType || 'Cash',
+
       extendedPaymentDate: b.extendedPaymentDate?.split(/[T ]/)[0] || '',
-      balancePaymentStatus: b.paymentStatus === 'completed' && (b.balanceAmount ?? 0) <= 0 ? 'completed' : 'pending',
+balanceAmount: String(b.balanceAmount ?? 0),
+balancePaymentStatus: row.balancePaymentStatus || (b.paymentStatus === 'completed' ? 'completed' : 'pending'),
+      // extendedPaymentDate: b.extendedPaymentDate?.split(/[T ]/)[0] || '',
+      // balancePaymentStatus: row.balancePaymentStatus || (b.paymentStatus === 'completed' ? 'completed' : 'pending'),
+      // balancePaymentStatus: b.paymentStatus === 'completed' && (b.balanceAmount ?? 0) <= 0 ? 'completed' : 'pending',
     }
     const nowTime = currentTimeHHMM()
     setEditSnapshot(snapshot)
@@ -291,12 +377,33 @@ customer: customer ? {
       pan: customer?.pan || '',
       totalAmount: String(b.totalAmount ?? 0),
       advancePaid: String(b.advancePaid ?? 0),
-      advancePaymentType: b.paymentType || 'Cash',
-      advancePaymentDate: b.checkInDateTime?.split('T')[0] || today,
-      advancePaymentStatus: b.paymentStatus === 'completed' ? 'completed' : 'pending',
-      balancePaymentType: b.paymentType || 'Cash',
-      balancePaymentDate: b.paymentStatus === 'completed' && b.balanceAmount <= 0 ? today : '',
-      balancePaymentStatus: b.paymentStatus === 'completed' ? 'completed' : 'pending',
+      // advancePaymentType: b.paymentType || 'Cash',
+      // advancePaymentDate: b.checkInDateTime?.split('T')[0] || today,
+      // advancePaymentStatus: b.paymentStatus === 'completed' ? 'completed' : 'pending',
+      // advancePaymentType: row.advancePaymentType || b.payments?.[0]?.type || b.paymentType || 'Cash',
+      // advancePaymentDate: row.advancePaymentDate || b.payments?.[0]?.date?.split(/[T ]/)[0] || today,
+      advancePaymentType: row.advancePaymentType || 'Cash',
+advancePaymentDate: row.advancePaymentDate || today,
+      advancePaymentStatus: row.advancePaymentStatus || ((b.advancePaid ?? 0) > 0 ? 'completed' : 'pending'),
+      // balancePaymentType: b.paymentType || 'Cash',
+      // balancePaymentDate: b.paymentStatus === 'completed' && b.balanceAmount <= 0 ? today : '',
+      // balancePaymentStatus: b.paymentStatus === 'completed' ? 'completed' : 'pending',
+      // balancePaymentType: row.balancePaymentType || b.payments?.[1]?.type || 'Cash',
+      // balancePaymentDate: row.balancePaymentDate || b.payments?.[1]?.date?.split(/[T ]/)[0] || '',
+      balancePaymentType: row.balancePaymentType || 'Cash',
+      balancePaymentDate:
+  row.balancePaymentDate ||
+  b.balancePaymentDate ||
+  b.balance_payment_date ||
+  b.balancePaymentDateTime ||
+  b.balance_payment_date_time ||
+  b.balanceDate ||
+  b.balance_date ||
+  '',
+      // balancePaymentDate: row.balancePaymentDate || b.balancePaymentDate || b.balance_payment_date || '',
+// balancePaymentDate: row.balancePaymentDate || '',
+      balancePaymentStatus: row.balancePaymentStatus || (b.balanceAmount <= 0 ? 'completed' : 'pending'),
+
       paymentStatus: b.paymentStatus || getPaymentStatus(b.balanceAmount),
       checkOutDate: checkout.date,
       checkOutTime: checkout.time || nowTime,
@@ -340,8 +447,21 @@ customer: customer ? {
     const newTotal = Number(editForm.totalAmount) || editBooking.totalAmount || 0
     const newAdvance = Number(editForm.advancePaid) || 0
     const newBalance = Math.max(0, newTotal - newAdvance)
-    const balanceMarkedPaid = editForm.balancePaymentStatus === 'completed'
-    const effectiveBalance = balanceMarkedPaid ? 0 : newBalance
+    const balanceNewlyPaid = editSnapshot?.balancePaymentStatus !== 'completed'
+  && editForm.balancePaymentStatus === 'completed'
+
+
+  // const effectiveBalance = balanceNewlyPaid
+  // ? 0
+  // : newBalance
+  // const effectiveBalance = newBalance
+  const effectiveBalance = Number(editSnapshot?.balanceAmount ?? newBalance)
+  // const effectiveBalance = balanceNewlyPaid
+  // ? 0
+  // : Number(editBooking.balanceAmount ?? newBalance)
+// const effectiveBalance = balanceNewlyPaid ? 0 : newBalance
+    // const balanceMarkedPaid = editForm.balancePaymentStatus === 'completed'
+    // const effectiveBalance = balanceMarkedPaid ? 0 : newBalance
 
     const payload = {
       customerId: editBooking.customerId,
@@ -356,9 +476,25 @@ customer: customer ? {
       totalAmount: newTotal,
       advancePaid: newAdvance,
       balanceAmount: effectiveBalance,
+      // paymentType: editForm.advancePaymentType,
+      // balancePaymentStatus: editForm.balancePaymentStatus,
+      // paymentStatus: balanceMarkedPaid || effectiveBalance <= 0 ? 'completed' : 'pending',
+
       paymentType: editForm.advancePaymentType,
+
+      advancePaymentType: editForm.advancePaymentType,
+      advancePaymentDate: editForm.advancePaymentDate,
+      advancePaymentStatus: editForm.advancePaymentStatus,
+
+      balancePaymentType: editForm.balancePaymentType,
+      balancePaymentDate: editForm.balancePaymentDate,
       balancePaymentStatus: editForm.balancePaymentStatus,
-      paymentStatus: balanceMarkedPaid ? 'completed' : editForm.paymentStatus,
+
+      paymentStatus: editForm.balancePaymentStatus === 'completed' ? 'completed' : 'pending',
+      // paymentStatus: balanceNewlyPaid || effectiveBalance <= 0 ? 'completed' : 'pending',
+      // paymentStatus: effectiveBalance <= 0 ? 'completed' : 'pending',
+
+      // paymentStatus: balanceMarkedPaid ? 'completed' : editForm.paymentStatus,
       checkOutDateTime: editBooking.checkOutDateTime,
       extendedUpto: editBooking.extendedUpto,
       extendedAmount: editBooking.extendedAmount,
@@ -380,12 +516,15 @@ customer: customer ? {
       if (aadhaarBack) payload.aadhaarBack = aadhaarBack
     }
 
-    const balanceNewlyPaid = editSnapshot?.balancePaymentStatus !== 'completed' && balanceMarkedPaid
+    // const balanceNewlyPaid = editSnapshot?.balancePaymentStatus !== 'completed' && balanceMarkedPaid
 
-    if (balanceNewlyPaid && newBalance > 0) {
+    // if (balanceNewlyPaid && newBalance > 0) {
+    if (balanceNewlyPaid && newBalance > 0 && editForm.balancePaymentDate) {
       payload.recordNewBalancePayment = true
       payload.balancePaymentAmount = newBalance
       payload.balancePaymentType = editForm.balancePaymentType || 'Cash'
+       payload.balanceAmount = 0
+       payload.paymentStatus = 'completed'
       if (editForm.balancePaymentDate) {
         payload.balancePaymentDate = combineDateAndTime(editForm.balancePaymentDate, editForm.paymentTime || nowTime)
         payload.paymentType = editForm.balancePaymentType || 'Cash'
@@ -429,18 +568,26 @@ customer: customer ? {
     if (extChanged && editForm.extendedDate) {
       payload.extendedUpto = combineDateAndTime(editForm.extendedDate, editForm.extendedTime)
       payload.extendedAmount = extAmount
-      if (extAmount !== prevExtAmount) {
-        payload.totalAmount = newTotal + (extAmount - prevExtAmount)
-        payload.balanceAmount = Math.max(0, (payload.balanceAmount ?? effectiveBalance) + (extAmount - prevExtAmount))
-      }
+//       if (extAmount !== prevExtAmount) {
+//   payload.totalAmount = newTotal
+//   payload.balanceAmount = effectiveBalance
+// }
+if (extAmount !== prevExtAmount) {
+  payload.totalAmount = newTotal + (extAmount - prevExtAmount)
+  payload.balanceAmount = effectiveBalance
+}
+      // if (extAmount !== prevExtAmount) {
+      //   payload.totalAmount = newTotal + (extAmount - prevExtAmount)
+      //   payload.balanceAmount = Math.max(0, (payload.balanceAmount ?? effectiveBalance) + (extAmount - prevExtAmount))
+      // }
       payload.extendedStatus = editForm.extendedStatus
       payload.extendedPaymentType = editForm.extendedPaymentType
       payload.extendedPaymentDate = editForm.extendedPaymentDate
         ? combineDateAndTime(editForm.extendedPaymentDate, nowTime)
         : null
-      if (editForm.extendedStatus !== 'completed') {
-        payload.paymentStatus = 'pending'
-      }
+      // if (editForm.extendedStatus !== 'completed') {
+      //   payload.paymentStatus = 'pending'
+      // }
     }
 
     try {
@@ -497,7 +644,10 @@ customer: customer ? {
       filterable: false,
       renderCell: ({ row }) => (
         <div className="flex items-center gap-0.5">
-          <IconButton size="small" color="primary" onClick={() => setViewBooking(row.booking)} title="View"><Eye size={16} /></IconButton>
+
+          <IconButton size="small" color="info" onClick={() => setViewBooking(row)} title="View"><Eye size={16} /></IconButton>
+
+          {/* <IconButton size="small" color="primary" onClick={() => setViewBooking(row.booking)} title="View"><Eye size={16} /></IconButton> */}
           <IconButton size="small" color="info" onClick={() => openEdit(row)} title="Edit"><Pencil size={16} /></IconButton>
           <IconButton size="small" color="error" onClick={() => handleDelete(row)} title="Delete"><Trash2 size={16} /></IconButton>
         </div>
@@ -533,7 +683,8 @@ customer: customer ? {
       filterable: false,
       renderCell: ({ row }) => (
         <VerticalActions>
-          <CompactIconButton color="primary" onClick={() => setViewBooking(row.booking)} title="View"><Eye /></CompactIconButton>
+          <CompactIconButton color="primary" onClick={() => setViewBooking(row)} title="View"><Eye /></CompactIconButton>
+          {/* <CompactIconButton color="primary" onClick={() => setViewBooking(row.booking)} title="View"><Eye /></CompactIconButton> */}
           <CompactIconButton color="info" onClick={() => openEdit(row)} title="Edit"><Pencil /></CompactIconButton>
           <CompactIconButton color="error" onClick={() => handleDelete(row)} title="Delete"><Trash2 /></CompactIconButton>
         </VerticalActions>
@@ -547,6 +698,7 @@ customer: customer ? {
   const viewBed = viewBooking ? beds.find((b) => String(b.id) === String(viewBooking.bedId)) : null
   const viewMonthly = viewBooking ? tenants.find((t) => String(t.customerId) === String(viewBooking.customerId)) : null
 
+  
   return (
     <>
       <PageToolbar
@@ -621,24 +773,48 @@ customer: customer ? {
         footer={<Button onClick={() => setViewBooking(null)} sx={{ height: 44 }}>Close</Button>}
       >
        {viewBooking && (
-  <CustomerDetailCards
-    customer={{
-      // base customer fields from store
-      ...(viewCustomer || {
-        id: viewBooking.customerId,
-        name: viewBooking.customerName,
-        phone: viewBooking.phone,
-      }),
-      // images — pull from booking since that's where they're saved
-      photo:        viewCustomer?.photo        || viewBooking?.photo,
-      aadhaarDoc:   viewCustomer?.aadhaarDoc   || viewBooking?.aadhaarDoc,
-      aadhaarFront: viewCustomer?.aadhaarFront || viewBooking?.aadhaarDoc  || viewBooking?.aadhaarFront,
-      aadhaarBack:  viewCustomer?.aadhaarBack  || viewBooking?.aadhaarBack,
-    }}
-    booking={viewBooking}
-    bed={viewBed}
-    monthlyTenant={viewMonthly}
-  />
+        <CustomerDetailCards
+  customer={{
+    ...(viewBooking.customer || {}),
+    ...(viewCustomer || {}),
+    id: viewBooking.customerId,
+    name: viewCustomer?.name || viewBooking.customer?.name || viewBooking.customerName,
+    phone: viewCustomer?.phone || viewBooking.customer?.phone || viewBooking.phone,
+    address: viewCustomer?.address || viewBooking.customer?.address,
+    city: viewCustomer?.city || viewBooking.customer?.city,
+    state: viewCustomer?.state || viewBooking.customer?.state,
+    aadhaar: viewCustomer?.aadhaar || viewBooking.customer?.aadhaar,
+    photo: viewCustomer?.photo || viewBooking.customer?.photo || viewBooking.photo,
+    aadhaarDoc: viewCustomer?.aadhaarDoc || viewBooking.customer?.aadhaarDoc || viewBooking.aadhaarDoc,
+    aadhaarFront: viewCustomer?.aadhaarFront || viewBooking.customer?.aadhaarFront || viewBooking.aadhaarFront || viewBooking.aadhaarDoc,
+    aadhaarBack: viewCustomer?.aadhaarBack || viewBooking.customer?.aadhaarBack || viewBooking.aadhaarBack,
+  }}
+  booking={{
+    ...(viewBooking.booking || {}),
+    ...viewBooking,
+    shifts: viewBooking.booking?.shifts || viewBooking.shifts || [],
+  }}
+  bed={viewBed}
+  monthlyTenant={viewMonthly}
+/>
+  // <CustomerDetailCards
+  //   customer={{
+  //     // base customer fields from store
+  //     ...(viewCustomer || {
+  //       id: viewBooking.customerId,
+  //       name: viewBooking.customerName,
+  //       phone: viewBooking.phone,
+  //     }),
+  //     // images — pull from booking since that's where they're saved
+  //     photo:        viewCustomer?.photo        || viewBooking?.photo,
+  //     aadhaarDoc:   viewCustomer?.aadhaarDoc   || viewBooking?.aadhaarDoc,
+  //     aadhaarFront: viewCustomer?.aadhaarFront || viewBooking?.aadhaarDoc  || viewBooking?.aadhaarFront,
+  //     aadhaarBack:  viewCustomer?.aadhaarBack  || viewBooking?.aadhaarBack,
+  //   }}
+  //   booking={viewBooking}
+  //   bed={viewBed}
+  //   monthlyTenant={viewMonthly}
+  // />
 )}
       </RightDrawer>
 
@@ -660,8 +836,22 @@ customer: customer ? {
       >
         {editBooking && (
           <BookingEditForm
-            booking={editBooking}
-            customer={customers.find((c) => String(c.id) === String(editBooking.customerId))}
+          booking={{
+  ...editBooking,
+  photo: editBooking.photo || editBooking.photo_url,
+  aadhaarDoc: editBooking.aadhaarDoc || editBooking.aadhaar_doc_url,
+  aadhaarFront: editBooking.aadhaarFront || editBooking.aadhaar_front_url || editBooking.aadhaarDoc || editBooking.aadhaar_doc_url,
+  aadhaarBack: editBooking.aadhaarBack || editBooking.aadhaar_back_url,
+}}
+customer={{
+  ...(customers.find((c) => String(c.id) === String(editBooking.customerId)) || {}),
+  photo: editBooking.photo || editBooking.photo_url,
+  aadhaarDoc: editBooking.aadhaarDoc || editBooking.aadhaar_doc_url,
+  aadhaarFront: editBooking.aadhaarFront || editBooking.aadhaar_front_url || editBooking.aadhaarDoc || editBooking.aadhaar_doc_url,
+  aadhaarBack: editBooking.aadhaarBack || editBooking.aadhaar_back_url,
+}}
+            // booking={editBooking}
+            // customer={customers.find((c) => String(c.id) === String(editBooking.customerId))}
             floors={floors}
             rooms={rooms}
             beds={beds}

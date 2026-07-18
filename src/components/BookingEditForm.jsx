@@ -87,14 +87,24 @@ const BookingEditForm = ({
   const [aadhaarFile, setAadhaarFile] = useState(null)
   const [aadhaarBackFile, setAadhaarBackFile] = useState(null)
 
-  const imageSource = customer || booking
 
+  
   useEffect(() => {
-    if (!imageSource) return
-    setPhotoFile(fileStateFromUrl(imageSource.photo, 'photo.jpg'))
-    setAadhaarFile(fileStateFromUrl(imageSource.aadhaarFront || imageSource.aadhaarDoc, 'aadhaar-front.jpg'))
-    setAadhaarBackFile(fileStateFromUrl(imageSource.aadhaarBack, 'aadhaar-back.jpg'))
-  }, [booking?.id, customer?.id, imageSource])
+  const imageSource = customer || booking
+  if (!imageSource) return
+
+  setPhotoFile(fileStateFromUrl(imageSource.photo, 'photo.jpg'))
+  setAadhaarFile(fileStateFromUrl(imageSource.aadhaarFront || imageSource.aadhaarDoc, 'aadhaar-front.jpg'))
+  setAadhaarBackFile(fileStateFromUrl(imageSource.aadhaarBack, 'aadhaar-back.jpg'))
+}, [booking?.id, customer?.id])
+  // const imageSource = customer || booking
+
+  // useEffect(() => {
+  //   if (!imageSource) return
+  //   setPhotoFile(fileStateFromUrl(imageSource.photo, 'photo.jpg'))
+  //   setAadhaarFile(fileStateFromUrl(imageSource.aadhaarFront || imageSource.aadhaarDoc, 'aadhaar-front.jpg'))
+  //   setAadhaarBackFile(fileStateFromUrl(imageSource.aadhaarBack, 'aadhaar-back.jpg'))
+  // }, [booking?.id, customer?.id, imageSource])
 
   useEffect(() => {
     onPhotoDataChange?.({

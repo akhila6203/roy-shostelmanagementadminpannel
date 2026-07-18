@@ -143,7 +143,9 @@ const Expenses = () => {
         description: expense.description || '',
         receipt: expense.receipt || null,
       })
-      setReceiptFile(expense.receipt ? fileStateFromUrl(expense.receipt, 'receipt.jpg') : null)
+      const receiptUrl = expense.receipt || expense.receipt_url || null
+setReceiptFile(receiptUrl ? fileStateFromUrl(receiptUrl, 'receipt.jpg') : null)
+      // setReceiptFile(expense.receipt ? fileStateFromUrl(expense.receipt, 'receipt.jpg') : null)
     } else {
       setEditExpense(null)
       setForm(emptyForm)

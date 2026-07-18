@@ -43,6 +43,18 @@ const Customers = () => {
     ]).catch(console.error)
   }, [dispatch])
 
+
+  const getMonthlyTotals = (tenant) => {
+  const history = tenant?.paymentHistory || []
+
+  const totalAmount = history.reduce(
+    (sum, p) => sum + Number(p.totalRent || 0),
+    0
+  )
+
+  return totalAmount || Number(tenant?.monthlyRent || 0)
+}
+
   const enrichedCustomers = useMemo(() => list
     .filter((c) => c.status !== 'deleted')
     .map((c) => {
@@ -67,7 +79,13 @@ const Customers = () => {
       monthlyRent: monthlyTenant?.monthlyRent ?? c.monthlyRent,
       dueDay: monthlyTenant?.dueDay ?? c.dueDay,
       securityDeposit: c.securityDeposit ?? (isMonthly ? booking?.advancePaid : null),
-      amount: Number(booking?.totalAmount ?? c.monthlyRent ?? monthlyTenant?.monthlyRent ?? c.securityDeposit ?? 0),
+
+      amount: booking
+  ? Number(booking.totalAmount || 0)
+  : isMonthly
+    ? getMonthlyTotals(monthlyTenant)
+    : Number(c.securityDeposit || c.monthlyRent || 0),
+      // amount: Number(booking?.totalAmount ?? c.monthlyRent ?? monthlyTenant?.monthlyRent ?? c.securityDeposit ?? 0),
     }
   }), [list, beds, customerBookings, tenants])
 
@@ -86,7 +104,8 @@ const Customers = () => {
     setViewMonthlyDetails(null)
     setViewOpen(true)
 
-    if (row.stayType === 'Monthly') {
+    // if (row.stayType === 'Monthly') {
+    if (row.stayType === 'Monthly' || row.stayType === 'Months') {
       setViewLoading(true)
       try {
         const details = await monthlyPaymentsApi.getByCustomerId(row.id)
@@ -101,11 +120,64 @@ const Customers = () => {
   }
 
   const viewBed = selectedCustomer ? beds.find((b) => b.id === selectedCustomer.bedId) : null
-  const viewBooking = selectedCustomer
-    ? customerBookings.find((b) => String(b.customerId) === String(selectedCustomer.id))
-    : null
-  const viewMonthly = viewMonthlyDetails
-    || (selectedCustomer ? tenants.find((t) => String(t.customerId) === String(selectedCustomer.id)) : null)
+  const getPaymentDate = (p) =>
+  (p?.date || p?.paymentDate || p?.payment_date || '').split(/[T ]/)[0]
+
+const getPaymentMode = (p) =>
+  p?.type || p?.paymentType || p?.payment_type || p?.paymentMode || p?.payment_mode || ''
+
+const viewBooking = useMemo(() => {
+  if (!selectedCustomer) return null
+
+  const b = customerBookings.find((item) => String(item.customerId) === String(selectedCustomer.id))
+  if (!b) return null
+
+  const payments = b.payments || []
+  const completedPayments = payments.filter((p) => p.status === 'completed')
+
+  const advanceAmount = Number(b.advancePaid || 0)
+  const expectedBalanceAmount = Math.max(0, Number(b.totalAmount || 0) - advanceAmount)
+
+  const advancePayment =
+    completedPayments.find((p) => Number(p.amount || 0) === advanceAmount) ||
+    completedPayments[0] ||
+    null
+
+  const balancePayment =
+    completedPayments.find((p) => p.id !== advancePayment?.id && Number(p.amount || 0) === expectedBalanceAmount) ||
+    completedPayments.find((p) => p.id !== advancePayment?.id) ||
+    null
+
+  const bookingDate = (b.checkInDateTime || b.checkInDate || '').split('T')[0]
+
+  return {
+    ...b,
+    advancePaymentType: getPaymentMode(advancePayment) || b.advancePaymentType || b.paymentType || 'Cash',
+    advancePaymentDate: getPaymentDate(advancePayment) || b.advancePaymentDate || bookingDate,
+    balancePaymentType: getPaymentMode(balancePayment) || b.balancePaymentType || 'Cash',
+    balancePaymentDate:
+      getPaymentDate(balancePayment) ||
+      b.balancePaymentDate ||
+      b.balance_payment_date ||
+      '',
+  }
+}, [selectedCustomer, customerBookings])
+  // const viewBooking = selectedCustomer
+  //   ? customerBookings.find((b) => String(b.customerId) === String(selectedCustomer.id))
+  //   : null
+  const storeMonthly = selectedCustomer
+  ? tenants.find((t) => String(t.customerId) === String(selectedCustomer.id))
+  : null
+
+const viewMonthly = viewMonthlyDetails || storeMonthly
+  ? {
+      ...(storeMonthly || {}),
+      ...(viewMonthlyDetails || {}),
+      shifts: viewMonthlyDetails?.shifts || storeMonthly?.shifts || [],
+    }
+  : null
+  // const viewMonthly = viewMonthlyDetails
+  //   || (selectedCustomer ? tenants.find((t) => String(t.customerId) === String(selectedCustomer.id)) : null)
 
   const viewCustomerMerged = selectedCustomer && viewMonthly ? {
     ...selectedCustomer,
@@ -177,11 +249,11 @@ const Customers = () => {
       renderCell: ({ row }) => (
         <div className="flex items-center gap-0.5 h-full">
           <IconButton size="small" color="info" onClick={() => openView(row)} title="View"><Eye size={16} /></IconButton>
-          {row.status === 'checked-in' && (
+          {/* {row.status === 'checked-in' && (
             <IconButton size="small" color="success" onClick={() => navigate(`/checkout/${row.id}`)} title="Checkout">
               <LogOut size={16} />
             </IconButton>
-          )}
+          )} */}
           <IconButton size="small" color="error" onClick={() => handleDelete(row)} title="Delete"><Trash2 size={16} /></IconButton>
         </div>
       ),
