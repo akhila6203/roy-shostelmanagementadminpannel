@@ -111,6 +111,7 @@ const Accounts = () => {
 
   const filterKey = `${filters.fromDate}|${filters.toDate}|${debouncedSearch}`
 
+  
   return (
     <PageTransition className="page-container">
       <FilterSection>
